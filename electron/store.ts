@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   type AppState,
+  DEFAULT_GROWTH_PACE,
+  GROWTH_PACE_OPTIONS,
   type GrowthPace,
   SPECIES_ORDER,
   type SaveProgressInfo,
@@ -16,17 +18,23 @@ export interface StateStoreOptions {
   now?: () => Date;
   debounceMs?: number;
   maxWaitMs?: number;
+  onSaved?: (info: SaveProgressInfo) => void;
 }
 
 const VALID_SPECIES = new Set<SpeciesId>(SPECIES_ORDER);
 const VALID_SCALES = new Set<WidgetScale>([2, 3, 4]);
-const VALID_PACES = new Set<GrowthPace>([300, 1500, 5000]);
+const VALID_PACES = new Set<GrowthPace>(GROWTH_PACE_OPTIONS.map((o) => o.value));
 
 export function getLocalDateString(date: Date = new Date()): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+export function getPreviousLocalDateString(date: Date = new Date()): string {
+  const prev = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+  return getLocalDateString(prev);
 }
 
 export function isValidSpecies(value: unknown): value is SpeciesId {
@@ -75,7 +83,7 @@ export function createDefaultSettings(): WidgetSettings {
     clickThrough: false,
     paused: false,
     scale: 3,
-    targetKeystrokes: 1500,
+    targetKeystrokes: DEFAULT_GROWTH_PACE,
     windowPosition: null,
     launchAtLogin: false,
   };
@@ -83,7 +91,7 @@ export function createDefaultSettings(): WidgetSettings {
 
 export function createTreeRecord(
   species: SpeciesId = 'oak',
-  targetKeystrokes: GrowthPace = 1500,
+  targetKeystrokes: GrowthPace = DEFAULT_GROWTH_PACE,
   now: Date = new Date()
 ): TreeRecord {
   return {
@@ -105,6 +113,8 @@ export function createDefaultState(now: Date = new Date()): AppState {
     totalKeystrokes: 0,
     todayKeystrokes: 0,
     todayDate: getLocalDateString(now),
+    streakDays: 0,
+    lastActiveDate: null,
     settings,
   };
 }
@@ -112,16 +122,24 @@ export function createDefaultState(now: Date = new Date()): AppState {
 function sanitizeTreeRecord(
   raw: unknown,
   fallbackTarget: GrowthPace,
-  now: Date
+  now: Date,
+  preserveHistoricalTarget = false
 ): TreeRecord | null {
   if (!raw || typeof raw !== 'object') {
     return null;
   }
   const obj = raw as Record<string, unknown>;
   const species = isValidSpecies(obj.species) ? obj.species : 'oak';
-  const targetKeystrokes = isValidGrowthPace(obj.targetKeystrokes)
-    ? obj.targetKeystrokes
-    : fallbackTarget;
+  const targetKeystrokes = preserveHistoricalTarget
+    ? typeof obj.targetKeystrokes === 'number' &&
+      Number.isFinite(obj.targetKeystrokes) &&
+      Number.isInteger(obj.targetKeystrokes) &&
+      obj.targetKeystrokes > 0
+      ? obj.targetKeystrokes
+      : fallbackTarget
+    : isValidGrowthPace(obj.targetKeystrokes)
+      ? obj.targetKeystrokes
+      : fallbackTarget;
 
   const record: TreeRecord = {
     id: typeof obj.id === 'string' && obj.id.length > 0 ? obj.id : randomUUID(),
@@ -153,12 +171,113 @@ function cloneState(state: AppState): AppState {
     totalKeystrokes: state.totalKeystrokes,
     todayKeystrokes: state.todayKeystrokes,
     todayDate: state.todayDate,
+    streakDays: state.streakDays,
+    lastActiveDate: state.lastActiveDate,
     settings: {
       ...state.settings,
       windowPosition: state.settings.windowPosition
         ? { ...state.settings.windowPosition }
         : null,
     },
+  };
+}
+
+function sanitizeStateFromRecord(
+  parsed: Record<string, unknown>,
+  currentNow: Date
+): { state: AppState; dirty: boolean } {
+  let dirty = false;
+  const currentDate = getLocalDateString(currentNow);
+  const yesterday = getPreviousLocalDateString(currentNow);
+  const defaults = createDefaultState(currentNow);
+
+  const rawSettings =
+    parsed.settings && typeof parsed.settings === 'object'
+      ? (parsed.settings as Record<string, unknown>)
+      : {};
+
+  const settings: WidgetSettings = {
+    alwaysOnTop:
+      typeof rawSettings.alwaysOnTop === 'boolean'
+        ? rawSettings.alwaysOnTop
+        : defaults.settings.alwaysOnTop,
+    clickThrough:
+      typeof rawSettings.clickThrough === 'boolean'
+        ? rawSettings.clickThrough
+        : defaults.settings.clickThrough,
+    paused:
+      typeof rawSettings.paused === 'boolean'
+        ? rawSettings.paused
+        : defaults.settings.paused,
+    scale: isValidScale(rawSettings.scale) ? rawSettings.scale : defaults.settings.scale,
+    targetKeystrokes: isValidGrowthPace(rawSettings.targetKeystrokes)
+      ? rawSettings.targetKeystrokes
+      : defaults.settings.targetKeystrokes,
+    windowPosition: sanitizeWindowPosition(rawSettings.windowPosition),
+    launchAtLogin:
+      typeof rawSettings.launchAtLogin === 'boolean'
+        ? rawSettings.launchAtLogin
+        : defaults.settings.launchAtLogin,
+  };
+
+  const activeTree =
+    sanitizeTreeRecord(parsed.activeTree, settings.targetKeystrokes, currentNow) ??
+    createTreeRecord('oak', settings.targetKeystrokes, currentNow);
+
+  const rawForest = Array.isArray(parsed.forest) ? parsed.forest : [];
+  const forest: TreeRecord[] = [];
+  for (const item of rawForest) {
+    const sanitized = sanitizeTreeRecord(item, settings.targetKeystrokes, currentNow, true);
+    if (sanitized) {
+      forest.push(sanitized);
+    }
+  }
+
+  const totalKeystrokes = sanitizeNonNegInt(parsed.totalKeystrokes, 0);
+  const savedDate = typeof parsed.todayDate === 'string' ? parsed.todayDate : '';
+  const rolledOver = savedDate !== currentDate;
+  const todayKeystrokes = rolledOver ? 0 : sanitizeNonNegInt(parsed.todayKeystrokes, 0);
+
+  if (rolledOver) {
+    dirty = true;
+  }
+
+  let lastActiveDate: string | null;
+  let streakDays: number;
+  const hasLastActive =
+    parsed.lastActiveDate === null ||
+    (typeof parsed.lastActiveDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastActiveDate));
+  const hasStreakDays =
+    typeof parsed.streakDays === 'number' &&
+    Number.isFinite(parsed.streakDays) &&
+    parsed.streakDays >= 0;
+
+  if (!hasLastActive || !hasStreakDays) {
+    lastActiveDate = savedDate === currentDate && todayKeystrokes > 0 ? currentDate : null;
+    streakDays = lastActiveDate ? 1 : 0;
+    dirty = true;
+  } else {
+    lastActiveDate = parsed.lastActiveDate as string | null;
+    streakDays = sanitizeNonNegInt(parsed.streakDays, 0);
+    if (lastActiveDate !== currentDate && lastActiveDate !== yesterday && streakDays !== 0) {
+      streakDays = 0;
+      dirty = true;
+    }
+  }
+
+  return {
+    state: {
+      version: 1,
+      activeTree,
+      forest,
+      totalKeystrokes,
+      todayKeystrokes,
+      todayDate: currentDate,
+      streakDays,
+      lastActiveDate,
+      settings,
+    },
+    dirty,
   };
 }
 
@@ -183,6 +302,7 @@ export class StateStore {
   private readonly now: () => Date;
   private readonly debounceMs: number;
   private readonly maxWaitMs: number;
+  private readonly onSaved?: (info: SaveProgressInfo) => void;
   private state: AppState;
   private dirty = false;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -194,6 +314,7 @@ export class StateStore {
     this.now = options.now ?? (() => new Date());
     this.debounceMs = options.debounceMs ?? 500;
     this.maxWaitMs = options.maxWaitMs ?? 2000;
+    this.onSaved = options.onSaved;
     this.state = this.loadInitialState();
     if (this.dirty || !fs.existsSync(this.filePath)) {
       this.dirty = true;
@@ -203,12 +324,11 @@ export class StateStore {
 
   private loadInitialState(): AppState {
     const currentNow = this.now();
-    const currentDate = getLocalDateString(currentNow);
     const defaults = createDefaultState(currentNow);
 
     const backupPath = `${this.filePath}.bak`;
     let parsed = tryParseStateFile(this.filePath);
-    let loadedFromPrimary = parsed !== null;
+    const loadedFromPrimary = parsed !== null;
 
     if (!parsed) {
       parsed = tryParseStateFile(backupPath);
@@ -230,73 +350,25 @@ export class StateStore {
       }
     }
 
-    const rawSettings =
-      parsed.settings && typeof parsed.settings === 'object'
-        ? (parsed.settings as Record<string, unknown>)
-        : {};
-
-    const settings: WidgetSettings = {
-      alwaysOnTop:
-        typeof rawSettings.alwaysOnTop === 'boolean'
-          ? rawSettings.alwaysOnTop
-          : defaults.settings.alwaysOnTop,
-      clickThrough:
-        typeof rawSettings.clickThrough === 'boolean'
-          ? rawSettings.clickThrough
-          : defaults.settings.clickThrough,
-      paused:
-        typeof rawSettings.paused === 'boolean'
-          ? rawSettings.paused
-          : defaults.settings.paused,
-      scale: isValidScale(rawSettings.scale) ? rawSettings.scale : defaults.settings.scale,
-      targetKeystrokes: isValidGrowthPace(rawSettings.targetKeystrokes)
-        ? rawSettings.targetKeystrokes
-        : defaults.settings.targetKeystrokes,
-      windowPosition: sanitizeWindowPosition(rawSettings.windowPosition),
-      launchAtLogin:
-        typeof rawSettings.launchAtLogin === 'boolean'
-          ? rawSettings.launchAtLogin
-          : defaults.settings.launchAtLogin,
-    };
-
-    const activeTree =
-      sanitizeTreeRecord(parsed.activeTree, settings.targetKeystrokes, currentNow) ??
-      createTreeRecord('oak', settings.targetKeystrokes, currentNow);
-
-    const rawForest = Array.isArray(parsed.forest) ? parsed.forest : [];
-    const forest: TreeRecord[] = [];
-    for (const item of rawForest) {
-      const sanitized = sanitizeTreeRecord(item, settings.targetKeystrokes, currentNow);
-      if (sanitized) {
-        forest.push(sanitized);
-      }
-    }
-
-    const totalKeystrokes = sanitizeNonNegInt(parsed.totalKeystrokes, 0);
-    const savedDate = typeof parsed.todayDate === 'string' ? parsed.todayDate : '';
-    const rolledOver = savedDate !== currentDate;
-    const todayKeystrokes = rolledOver ? 0 : sanitizeNonNegInt(parsed.todayKeystrokes, 0);
-
-    if (rolledOver) {
+    const sanitized = sanitizeStateFromRecord(parsed, currentNow);
+    if (sanitized.dirty) {
       this.dirty = true;
     }
-
-    return {
-      version: 1,
-      activeTree,
-      forest,
-      totalKeystrokes,
-      todayKeystrokes,
-      todayDate: currentDate,
-      settings,
-    };
+    return sanitized.state;
   }
 
-  private ensureCurrentDate(): boolean {
-    const currentDate = getLocalDateString(this.now());
+  private ensureCurrentDate(now: Date = this.now()): boolean {
+    const currentDate = getLocalDateString(now);
     if (this.state.todayDate !== currentDate) {
+      const yesterday = getPreviousLocalDateString(now);
       this.state.todayDate = currentDate;
       this.state.todayKeystrokes = 0;
+      if (
+        this.state.lastActiveDate !== currentDate &&
+        this.state.lastActiveDate !== yesterday
+      ) {
+        this.state.streakDays = 0;
+      }
       this.dirty = true;
       return true;
     }
@@ -311,14 +383,50 @@ export class StateStore {
   }
 
   recordKeystrokes(count: number): AppState {
-    this.ensureCurrentDate();
+    const now = this.now();
+    this.ensureCurrentDate(now);
     const increment = Number.isFinite(count) ? Math.floor(count) : 0;
     if (increment > 0) {
+      const currentDate = getLocalDateString(now);
+      const yesterday = getPreviousLocalDateString(now);
+      if (this.state.lastActiveDate === currentDate) {
+        this.state.streakDays = Math.max(1, this.state.streakDays);
+      } else if (this.state.lastActiveDate === yesterday) {
+        this.state.streakDays += 1;
+      } else {
+        this.state.streakDays = 1;
+      }
+      this.state.lastActiveDate = currentDate;
       this.state.activeTree.keystrokes += increment;
       this.state.totalKeystrokes += increment;
       this.state.todayKeystrokes += increment;
       this.saveSoon();
     }
+    return cloneState(this.state);
+  }
+
+  importStateFromObject(raw: unknown): AppState {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('Invalid backup data: expected a JSON object.');
+    }
+    const obj = raw as Record<string, unknown>;
+    if (obj.version !== 1) {
+      throw new Error('Invalid backup data: unsupported or missing version (expected version 1).');
+    }
+    if (!obj.activeTree || typeof obj.activeTree !== 'object' || Array.isArray(obj.activeTree)) {
+      throw new Error('Invalid backup data: missing activeTree object.');
+    }
+    const rawActiveTree = obj.activeTree as Record<string, unknown>;
+    if (!isValidSpecies(rawActiveTree.species)) {
+      throw new Error(
+        `Invalid backup data: invalid activeTree species "${String(rawActiveTree.species)}".`
+      );
+    }
+
+    const { state: sanitized } = sanitizeStateFromRecord(obj, this.now());
+    this.state = sanitized;
+    this.dirty = true;
+    this.flushSync();
     return cloneState(this.state);
   }
 
@@ -481,6 +589,14 @@ export class StateStore {
 
     this.lastSavedAt = this.now().toISOString();
     this.dirty = false;
+
+    if (this.onSaved) {
+      try {
+        this.onSaved(this.getSaveInfo());
+      } catch {
+        // Ignore callback errors during persistence.
+      }
+    }
   }
 
   dispose(): void {

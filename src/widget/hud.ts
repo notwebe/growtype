@@ -22,8 +22,10 @@ export interface WidgetHudOptions {
   matureRowEl: HTMLElement;
   harvestBtnEl: HTMLButtonElement;
   speciesDotsEl: HTMLElement;
+  pauseBtnEl: HTMLButtonElement;
   forestBtnEl: HTMLButtonElement;
   toastEl: HTMLElement;
+  onTogglePause: () => Promise<void> | void;
   onOpenForest: () => void;
   onHarvest: (nextSpecies: SpeciesId) => Promise<void>;
   onMilestone: (stage: GrowthStage) => void;
@@ -44,6 +46,17 @@ const MILESTONE_MESSAGES: Record<GrowthStage, string> = {
   ancient: 'Blooming!',
 };
 
+const PAUSE_ICON_SVG =
+  '<svg viewBox="0 0 16 16" width="9" height="9" shape-rendering="crispEdges" aria-hidden="true">' +
+  '<rect x="4" y="3" width="3" height="10" fill="currentColor" />' +
+  '<rect x="9" y="3" width="3" height="10" fill="currentColor" />' +
+  '</svg>';
+
+const PLAY_ICON_SVG =
+  '<svg viewBox="0 0 16 16" width="9" height="9" shape-rendering="crispEdges" aria-hidden="true">' +
+  '<path d="M4 3h2v1h2v1h2v1h2v1h1v2h-1v1h-2v1H8v1H6v1H4z" fill="currentColor" />' +
+  '</svg>';
+
 function getNextSpecies(current: SpeciesId): SpeciesId {
   const index = SPECIES_ORDER.indexOf(current);
   if (index === -1) return SPECIES_ORDER[0];
@@ -61,8 +74,10 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
     matureRowEl,
     harvestBtnEl,
     speciesDotsEl,
+    pauseBtnEl,
     forestBtnEl,
     toastEl,
+    onTogglePause,
     onOpenForest,
     onHarvest,
     onMilestone,
@@ -72,6 +87,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
   let lastTreeId: string | null = null;
   let lastStage: GrowthStage = 'seed';
   let wasMature = false;
+  let lastPaused: boolean | null = null;
   let isHarvesting = false;
   let toastTimer: number | null = null;
 
@@ -146,7 +162,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
 
     speciesDotEl.style.backgroundColor = meta.accentHex;
     stageEl.textContent = STAGE_LABELS[stage];
-    countEl.textContent = `${keystrokes.toLocaleString()} / ${targetKeystrokes.toLocaleString()}`;
+    countEl.textContent = `${keystrokes.toLocaleString()}/${targetKeystrokes.toLocaleString()}`;
     progressFillEl.style.width = `${(progress * 100).toFixed(2)}%`;
 
     matureRowEl.hidden = !isMature;
@@ -176,6 +192,22 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
     }
   };
 
+  const syncPauseButton = (paused: boolean): void => {
+    if (lastPaused === paused) return;
+    lastPaused = paused;
+    const label = paused ? 'Resume typing growth' : 'Pause typing growth';
+    pauseBtnEl.title = label;
+    pauseBtnEl.setAttribute('aria-label', label);
+    pauseBtnEl.setAttribute('aria-pressed', String(paused));
+    pauseBtnEl.classList.toggle('is-paused', paused);
+    pauseBtnEl.innerHTML = paused ? PLAY_ICON_SVG : PAUSE_ICON_SVG;
+  };
+
+  const handlePauseClick = (event: MouseEvent): void => {
+    event.stopPropagation();
+    void onTogglePause();
+  };
+
   const handleForestClick = (event: MouseEvent): void => {
     event.stopPropagation();
     onOpenForest();
@@ -188,6 +220,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
     void triggerHarvest(nextSpecies);
   };
 
+  pauseBtnEl.addEventListener('click', handlePauseClick);
   forestBtnEl.addEventListener('click', handleForestClick);
   harvestBtnEl.addEventListener('click', handleHarvestClick);
 
@@ -195,6 +228,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
     updateState(state: AppState): void {
       currentState = state;
       pausedEl.hidden = !state.settings.paused;
+      syncPauseButton(state.settings.paused);
       rootEl.classList.toggle('is-ghost', state.settings.clickThrough);
 
       const { activeTree } = state;
@@ -209,6 +243,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
         ...currentState,
         totalKeystrokes: payload.totalKeystrokes,
         todayKeystrokes: payload.todayKeystrokes,
+        streakDays: payload.streakDays,
         activeTree: {
           ...currentState.activeTree,
           keystrokes: updatedKeystrokes,
@@ -228,6 +263,7 @@ export function createWidgetHud(options: WidgetHudOptions): WidgetHud {
     },
 
     destroy(): void {
+      pauseBtnEl.removeEventListener('click', handlePauseClick);
       forestBtnEl.removeEventListener('click', handleForestClick);
       harvestBtnEl.removeEventListener('click', handleHarvestClick);
       if (toastTimer !== null) {

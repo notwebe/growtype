@@ -1,6 +1,11 @@
 import {
   AppState,
+  BackupResult,
+  DEFAULT_GROWTH_PACE,
+  GROWTH_PACE_OPTIONS,
+  GrowthPace,
   GrowTypeAPI,
+  HookStatus,
   KeystrokeTickPayload,
   SPECIES_META,
   SaveProgressInfo,
@@ -10,6 +15,11 @@ import {
 } from '../shared/types';
 
 const STORAGE_KEY = 'growtype:browser-preview-state:v1';
+const VALID_GROWTH_PACES = new Set<number>(GROWTH_PACE_OPTIONS.map((option) => option.value));
+
+function isValidGrowthPace(value: unknown): value is GrowthPace {
+  return typeof value === 'number' && VALID_GROWTH_PACES.has(value);
+}
 
 const IGNORED_KEYS = new Set([
   'Shift',
@@ -26,6 +36,17 @@ function getLocalDateString(date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function getPreviousLocalDateString(dateStr: string): string {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const dt = new Date(year, month - 1, day);
+  dt.setDate(dt.getDate() - 1);
+  return getLocalDateString(dt);
+}
+
+function isValidDateString(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
 function createTreeId(): string {
@@ -56,7 +77,7 @@ function createDefaultState(): AppState {
     clickThrough: false,
     paused: false,
     scale: 3,
-    targetKeystrokes: 1500,
+    targetKeystrokes: DEFAULT_GROWTH_PACE,
     windowPosition: null,
     launchAtLogin: false,
   };
@@ -68,6 +89,8 @@ function createDefaultState(): AppState {
     totalKeystrokes: 0,
     todayKeystrokes: 0,
     todayDate: getLocalDateString(),
+    streakDays: 0,
+    lastActiveDate: null,
     settings,
   };
 }
@@ -85,12 +108,9 @@ function normalizeState(raw: unknown): AppState {
     ? rawSettings.scale
     : fallback.settings.scale;
 
-  const targetKeystrokes =
-    rawSettings.targetKeystrokes === 300 ||
-    rawSettings.targetKeystrokes === 1500 ||
-    rawSettings.targetKeystrokes === 5000
-      ? rawSettings.targetKeystrokes
-      : fallback.settings.targetKeystrokes;
+  const targetKeystrokes: GrowthPace = isValidGrowthPace(rawSettings.targetKeystrokes)
+    ? rawSettings.targetKeystrokes
+    : fallback.settings.targetKeystrokes;
 
   const settings: WidgetSettings = {
     alwaysOnTop: typeof rawSettings.alwaysOnTop === 'boolean' ? rawSettings.alwaysOnTop : true,
@@ -130,6 +150,41 @@ function normalizeState(raw: unknown): AppState {
     : [];
 
   const sameDay = candidate.todayDate === todayDate;
+  const todayKeystrokes =
+    sameDay && typeof candidate.todayKeystrokes === 'number'
+      ? Math.max(0, candidate.todayKeystrokes)
+      : 0;
+  const yesterday = getPreviousLocalDateString(todayDate);
+  const rawStreak =
+    typeof candidate.streakDays === 'number' && Number.isFinite(candidate.streakDays)
+      ? Math.max(0, Math.floor(candidate.streakDays))
+      : null;
+  const rawLastActive = isValidDateString(candidate.lastActiveDate) ? candidate.lastActiveDate : null;
+
+  let streakDays = 0;
+  let lastActiveDate: string | null = rawLastActive;
+
+  if (rawLastActive !== null) {
+    if (rawLastActive === todayDate) {
+      streakDays = rawStreak !== null ? (todayKeystrokes > 0 ? Math.max(1, rawStreak) : rawStreak) : (todayKeystrokes > 0 ? 1 : 0);
+    } else if (rawLastActive === yesterday) {
+      streakDays = rawStreak !== null ? Math.max(1, rawStreak) : 1;
+    } else {
+      streakDays = 0;
+    }
+  } else if (
+    isValidDateString(candidate.todayDate) &&
+    typeof candidate.todayKeystrokes === 'number' &&
+    candidate.todayKeystrokes > 0
+  ) {
+    if (candidate.todayDate === todayDate || candidate.todayDate === yesterday) {
+      lastActiveDate = candidate.todayDate;
+      streakDays = rawStreak !== null ? Math.max(1, rawStreak) : 1;
+    } else {
+      lastActiveDate = candidate.todayDate;
+      streakDays = 0;
+    }
+  }
 
   return {
     version: 1,
@@ -137,10 +192,10 @@ function normalizeState(raw: unknown): AppState {
     forest,
     totalKeystrokes:
       typeof candidate.totalKeystrokes === 'number' ? Math.max(0, candidate.totalKeystrokes) : 0,
-    todayKeystrokes: sameDay && typeof candidate.todayKeystrokes === 'number'
-      ? Math.max(0, candidate.todayKeystrokes)
-      : 0,
+    todayKeystrokes,
     todayDate,
+    streakDays,
+    lastActiveDate,
     settings,
   };
 }
@@ -150,6 +205,8 @@ let cachedFallbackApi: GrowTypeAPI | null = null;
 function createBrowserFallbackApi(): GrowTypeAPI {
   const stateListeners = new Set<(state: AppState) => void>();
   const tickListeners = new Set<(payload: KeystrokeTickPayload) => void>();
+  const saveListeners = new Set<(info: SaveProgressInfo) => void>();
+  const hookListeners = new Set<(status: HookStatus) => void>();
 
   const loadState = (): AppState => {
     try {
@@ -172,10 +229,19 @@ function createBrowserFallbackApi(): GrowTypeAPI {
 
   let state: AppState = loadState();
 
+  const getSaveInfoSnapshot = (): SaveProgressInfo => ({
+    filePath: 'Browser localStorage',
+    lastSavedAt,
+  });
+
   const persist = () => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       lastSavedAt = new Date().toISOString();
+      const info = getSaveInfoSnapshot();
+      for (const listener of saveListeners) {
+        listener(info);
+      }
     } catch {
       // Ignore storage quota errors in restricted preview contexts.
     }
@@ -192,15 +258,34 @@ function createBrowserFallbackApi(): GrowTypeAPI {
 
   const ensureCurrentDay = () => {
     const today = getLocalDateString();
+    const yesterday = getPreviousLocalDateString(today);
     if (state.todayDate !== today) {
       state.todayDate = today;
       state.todayKeystrokes = 0;
+    }
+    if (
+      state.lastActiveDate !== null &&
+      state.lastActiveDate !== today &&
+      state.lastActiveDate !== yesterday
+    ) {
+      state.streakDays = 0;
     }
   };
 
   const applyKeystrokes = (count: number) => {
     if (count <= 0) return;
     ensureCurrentDay();
+    const today = state.todayDate;
+    const yesterday = getPreviousLocalDateString(today);
+    if (state.lastActiveDate === today) {
+      state.streakDays = Math.max(1, state.streakDays);
+    } else if (state.lastActiveDate === yesterday) {
+      state.streakDays += 1;
+    } else {
+      state.streakDays = 1;
+    }
+    state.lastActiveDate = today;
+
     state.totalKeystrokes += count;
     state.todayKeystrokes += count;
     state.activeTree.keystrokes += count;
@@ -212,6 +297,7 @@ function createBrowserFallbackApi(): GrowTypeAPI {
       todayKeystrokes: state.todayKeystrokes,
       treeKeystrokes: state.activeTree.keystrokes,
       targetKeystrokes: state.activeTree.targetKeystrokes,
+      streakDays: state.streakDays,
     };
     for (const listener of tickListeners) {
       listener(tickPayload);
@@ -292,11 +378,16 @@ function createBrowserFallbackApi(): GrowTypeAPI {
 
     async updateSettings(partial: Partial<WidgetSettings>): Promise<AppState> {
       ensureCurrentDay();
+      const nextTargetKeystrokes =
+        partial.targetKeystrokes !== undefined && isValidGrowthPace(partial.targetKeystrokes)
+          ? partial.targetKeystrokes
+          : state.settings.targetKeystrokes;
       state.settings = {
         ...state.settings,
         ...partial,
+        targetKeystrokes: nextTargetKeystrokes,
       };
-      if (partial.targetKeystrokes !== undefined) {
+      if (partial.targetKeystrokes !== undefined && isValidGrowthPace(partial.targetKeystrokes)) {
         state.activeTree.targetKeystrokes = partial.targetKeystrokes;
       }
       persist();
@@ -333,21 +424,71 @@ function createBrowserFallbackApi(): GrowTypeAPI {
 
     async saveProgressNow(): Promise<SaveProgressInfo> {
       persist();
-      return {
-        filePath: 'Browser localStorage',
-        lastSavedAt,
-      };
+      return getSaveInfoSnapshot();
     },
 
     async getSaveInfo(): Promise<SaveProgressInfo> {
-      return {
-        filePath: 'Browser localStorage',
-        lastSavedAt,
+      return getSaveInfoSnapshot();
+    },
+
+    onSaveInfoUpdated(cb: (info: SaveProgressInfo) => void): () => void {
+      saveListeners.add(cb);
+      return () => {
+        saveListeners.delete(cb);
       };
     },
 
     async openSaveFolder(): Promise<void> {
       // No-op in standalone browser preview.
+    },
+
+    async getHookStatus(): Promise<HookStatus> {
+      return { state: 'connected', error: null };
+    },
+
+    onHookStatus(cb: (status: HookStatus) => void): () => void {
+      hookListeners.add(cb);
+      return () => {
+        hookListeners.delete(cb);
+      };
+    },
+
+    async restartKeyHook(): Promise<HookStatus> {
+      const status: HookStatus = { state: 'connected', error: null };
+      for (const listener of hookListeners) {
+        listener(status);
+      }
+      return status;
+    },
+
+    async exportBackup(): Promise<BackupResult> {
+      ensureCurrentDay();
+      const snapshot = cloneState();
+      if (
+        typeof Blob !== 'undefined' &&
+        typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function'
+      ) {
+        const json = JSON.stringify(snapshot, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = `growtype-backup-${snapshot.todayDate}.json`;
+        anchor.style.display = 'none';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      }
+      return { ok: true, filePath: `growtype-backup-${snapshot.todayDate}.json` };
+    },
+
+    async importBackup(): Promise<BackupResult> {
+      return {
+        ok: false,
+        error: 'Backup import requires the GrowType desktop app.',
+      };
     },
   };
 }

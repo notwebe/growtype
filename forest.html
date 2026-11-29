@@ -25,6 +25,10 @@
           </div>
         </div>
         <div class="header-badges">
+          <span id="header-hook-badge" class="status-pill is-hook-starting">Hook Starting</span>
+          <button id="restart-hook-btn" class="pixel-btn is-warning header-action-btn" type="button" hidden>
+            Restart Hook
+          </button>
           <span id="header-paused-badge" class="status-pill is-warning" hidden>Paused</span>
           <span id="header-ghost-badge" class="status-pill is-ghost" hidden>Ghost Mode</span>
           <span id="header-species-badge" class="status-pill">Emerald Oak</span>
@@ -62,7 +66,7 @@
 
                 <div class="progress-block">
                   <div class="progress-meta">
-                    <span id="hero-progress-count" class="progress-count">0 / 1,500 keys</span>
+                    <span id="hero-progress-count" class="progress-count">0 / 25,000 keys</span>
                     <span id="hero-progress-pct" class="progress-pct">0%</span>
                   </div>
                   <div class="pixel-progress-track">
@@ -72,7 +76,7 @@
 
                 <div class="hero-actions">
                   <button id="test-keys-btn" class="pixel-btn is-secondary" type="button">
-                    Test +50 Keys
+                    Test +500 Keys
                   </button>
                   <button
                     id="harvest-tree-btn"
@@ -97,6 +101,10 @@
                     <span class="stat-label">Trees Grown</span>
                     <strong id="stat-trees" class="stat-value">0</strong>
                   </div>
+                  <div class="stat-tile">
+                    <span class="stat-label">Day Streak</span>
+                    <strong id="stat-streak" class="stat-value">0 days</strong>
+                  </div>
                 </div>
               </div>
             </div>
@@ -112,18 +120,22 @@
             <div class="settings-groups">
               <div class="setting-block">
                 <span class="setting-label">Growth Pace</span>
-                <div id="pace-control" class="segmented-control" role="group" aria-label="Growth Pace">
-                  <button type="button" class="seg-btn" data-pace="300">
-                    <span>Quick</span>
-                    <small>300</small>
-                  </button>
+                <div id="pace-control" class="segmented-control is-four" role="group" aria-label="Growth Pace">
                   <button type="button" class="seg-btn" data-pace="1500">
-                    <span>Standard</span>
-                    <small>1,500</small>
+                    <span>Quick</span>
+                    <small>1.5k</small>
                   </button>
                   <button type="button" class="seg-btn" data-pace="5000">
-                    <span>Deep</span>
-                    <small>5,000</small>
+                    <span>Standard</span>
+                    <small>5k</small>
+                  </button>
+                  <button type="button" class="seg-btn" data-pace="10000">
+                    <span>Long</span>
+                    <small>10k</small>
+                  </button>
+                  <button type="button" class="seg-btn" data-pace="25000">
+                    <span>Epic</span>
+                    <small>25k</small>
                   </button>
                 </div>
               </div>
@@ -188,6 +200,12 @@
                   </button>
                   <button id="open-save-folder-btn" class="pixel-btn is-secondary" type="button">
                     Save Folder
+                  </button>
+                  <button id="export-backup-btn" class="pixel-btn is-secondary" type="button">
+                    Export
+                  </button>
+                  <button id="import-backup-btn" class="pixel-btn is-secondary" type="button">
+                    Import
                   </button>
                   <button id="reset-position-btn" class="pixel-btn is-secondary" type="button">
                     Reset Position

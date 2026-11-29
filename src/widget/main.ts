@@ -1,10 +1,10 @@
-import { GrowthStage, SpeciesId, TreeScene } from '../engine';
+import { GrowthStage, SpeciesId, TreeScene, VIRTUAL_HEIGHT } from '../engine';
 import { AppState } from '../shared/types';
 import { getGrowTypeAPI } from './browserFallback';
 import { createDragController } from './dragController';
 import { createWidgetHud } from './hud';
 
-const HOVER_HIDE_DELAY_MS = 350;
+const HOVER_HIDE_DELAY_MS = 450;
 const HIT_RADIUS_PX = 8;
 
 function mustElement<T extends HTMLElement>(id: string): T {
@@ -37,6 +37,7 @@ function main(): void {
   const matureRowEl = mustElement<HTMLDivElement>('hud-mature-row');
   const harvestBtnEl = mustElement<HTMLButtonElement>('hud-harvest-btn');
   const speciesDotsEl = mustElement<HTMLDivElement>('hud-species-dots');
+  const pauseBtnEl = mustElement<HTMLButtonElement>('hud-pause-btn');
   const forestBtnEl = mustElement<HTMLButtonElement>('hud-forest-btn');
 
   const api = getGrowTypeAPI();
@@ -49,17 +50,39 @@ function main(): void {
   let currentState: AppState | null = null;
   let currentScale = 3;
   let lastTreeSignature = '';
+  let lastHudBottom = -1;
   let lastIgnoreMouse: boolean | null = null;
   let isHovered = false;
   let hoverHideTimer: number | null = null;
   let lastPointerX = -1;
   let lastPointerY = -1;
 
+  rootEl.style.setProperty('--widget-scale', String(currentScale));
+
+  const syncHudAnchor = (): void => {
+    const topVirtualY = scene.getOpaqueTopVirtualY();
+    const treeTopFromBottom = (VIRTUAL_HEIGHT - topVirtualY - 4) * currentScale;
+    const pillHeight = Math.max(
+      24,
+      pillEl.offsetHeight || (rootEl.classList.contains('is-mature') ? 48 : 24)
+    );
+    const windowHeight = window.innerHeight || VIRTUAL_HEIGHT * currentScale + 52;
+    const hudBottom = Math.max(
+      20,
+      Math.min(windowHeight - pillHeight - 2, Math.round(treeTopFromBottom + 6))
+    );
+    if (hudBottom !== lastHudBottom) {
+      lastHudBottom = hudBottom;
+      rootEl.style.setProperty('--hud-bottom', `${hudBottom}px`);
+    }
+  };
+
   const syncSceneTree = (tree: AppState['activeTree']): void => {
     const sig = `${tree.id}:${tree.species}:${tree.seed}:${tree.keystrokes}:${tree.targetKeystrokes}`;
     if (sig === lastTreeSignature) return;
     lastTreeSignature = sig;
     scene.setTree(tree);
+    syncHudAnchor();
   };
 
   const isCanvasOpaqueAtClient = (clientX: number, clientY: number): boolean => {
@@ -75,7 +98,7 @@ function main(): void {
 
   const isOverVisibleHud = (clientX: number, clientY: number): boolean => {
     if (!isHovered || currentState?.settings.clickThrough) return false;
-    return isPointInsideRect(clientX, clientY, pillEl.getBoundingClientRect(), 4);
+    return isPointInsideRect(clientX, clientY, pillEl.getBoundingClientRect(), 8);
   };
 
   const setIgnoreMouse = (ignore: boolean): void => {
@@ -171,8 +194,10 @@ function main(): void {
     }
 
     rootEl.dataset.scale = String(nextState.settings.scale);
+    rootEl.style.setProperty('--widget-scale', String(currentScale));
     syncSceneTree(nextState.activeTree);
     hud.updateState(nextState);
+    syncHudAnchor();
 
     if (nextState.settings.clickThrough) {
       rootEl.classList.remove('can-drag-tree');
@@ -199,8 +224,14 @@ function main(): void {
     matureRowEl,
     harvestBtnEl,
     speciesDotsEl,
+    pauseBtnEl,
     forestBtnEl,
     toastEl,
+    onTogglePause: async () => {
+      if (!currentState) return;
+      const nextState = await api.updateSettings({ paused: !currentState.settings.paused });
+      applyState(nextState);
+    },
     onOpenForest: () => {
       void api.openForestWindow();
     },
@@ -250,11 +281,13 @@ function main(): void {
         ...currentState,
         totalKeystrokes: Math.max(currentState.totalKeystrokes, payload.totalKeystrokes),
         todayKeystrokes: Math.max(currentState.todayKeystrokes, payload.todayKeystrokes),
+        streakDays: payload.streakDays,
         activeTree: updatedTree,
       };
       syncSceneTree(updatedTree);
     }
     hud.updateLiveKeystrokes(payload);
+    syncHudAnchor();
   });
 
   scene.start();

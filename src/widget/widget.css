@@ -34,8 +34,8 @@ body.is-dragging * {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding-top: 4px;
+  justify-content: flex-end;
+  padding: 0;
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -45,6 +45,7 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   justify-content: center;
+  margin-bottom: calc(-4px * var(--widget-scale, 3));
   pointer-events: none;
 }
 
@@ -62,15 +63,16 @@ body.is-dragging * {
 
 .milestone-toast {
   position: absolute;
-  top: 2px;
+  bottom: calc(var(--hud-bottom, 34px) + 2px);
+  top: auto;
   left: 50%;
-  transform: translate(-50%, 6px);
+  transform: translate(-50%, 4px);
   opacity: 0;
   pointer-events: none;
   white-space: nowrap;
-  z-index: 10;
-  padding: 3px 8px;
-  font-size: 10px;
+  z-index: 30;
+  padding: 2px 6px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: #fff6dc;
@@ -79,7 +81,15 @@ body.is-dragging * {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 2px 0 rgba(0, 0, 0, 0.65);
-  transition: opacity 180ms ease-out, transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  transition: opacity 180ms ease-out, transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1), bottom 160ms ease;
+}
+
+.widget-root.is-hovered:not(.is-ghost) .milestone-toast {
+  bottom: min(calc(100vh - 22px), calc(var(--hud-bottom, 34px) + 28px));
+}
+
+.widget-root.is-hovered.is-mature:not(.is-ghost) .milestone-toast {
+  bottom: min(calc(100vh - 22px), calc(var(--hud-bottom, 34px) + 50px));
 }
 
 .milestone-toast.is-visible {
@@ -89,26 +99,27 @@ body.is-dragging * {
 
 .hud-pill {
   position: absolute;
-  bottom: 4px;
+  bottom: var(--hud-bottom, 34px);
+  top: auto;
   left: 50%;
-  transform: translate(-50%, 5px);
+  transform: translate(-50%, -4px);
   width: max-content;
-  min-width: 176px;
-  max-width: calc(100vw - 8px);
+  min-width: 118px;
+  max-width: calc(100vw - 6px);
   box-sizing: border-box;
-  padding: 4px 6px;
+  padding: 2px 5px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   background: var(--hud-bg);
   border: 1px solid var(--hud-border);
   box-shadow:
     inset 0 1px 0 var(--hud-highlight),
-    0 3px 0 rgba(0, 0, 0, 0.55);
+    0 2px 0 rgba(0, 0, 0, 0.55);
   color: var(--hud-text);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease;
+  transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease, bottom 140ms ease-out;
   z-index: 20;
 }
 
@@ -122,30 +133,31 @@ body.is-dragging * {
   border-color: var(--hud-gold);
   box-shadow:
     inset 0 1px 0 rgba(243, 182, 83, 0.22),
-    0 0 10px var(--hud-gold-glow),
-    0 3px 0 rgba(0, 0, 0, 0.6);
+    0 0 8px var(--hud-gold-glow),
+    0 2px 0 rgba(0, 0, 0, 0.6);
 }
 
 .hud-top {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
-  height: 18px;
+  height: 14px;
 }
 
 .hud-species-dot {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   flex-shrink: 0;
   background: var(--species-accent);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
 }
 
 .hud-stage {
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 700;
   color: var(--hud-text);
+  max-width: 62px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -154,8 +166,8 @@ body.is-dragging * {
 
 .hud-paused {
   flex-shrink: 0;
-  padding: 1px 4px;
-  font-size: 8.5px;
+  padding: 0 3px;
+  font-size: 7px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: #ffd584;
@@ -166,15 +178,15 @@ body.is-dragging * {
 .hud-count {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 9.5px;
+  font-size: 8px;
   font-variant-numeric: tabular-nums;
   color: var(--hud-muted);
 }
 
-.hud-forest-btn {
+.hud-icon-btn {
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -184,21 +196,32 @@ body.is-dragging * {
   color: var(--hud-text);
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
 }
 
-.hud-forest-btn:hover {
+.hud-icon-btn:hover {
   background: #273749;
   border-color: var(--species-accent);
 }
 
-.hud-forest-btn:active {
+.hud-icon-btn:active {
   transform: translateY(1px);
+}
+
+.hud-pause-btn.is-paused {
+  color: #ffd584;
+  background: rgba(243, 182, 83, 0.16);
+  border-color: rgba(243, 182, 83, 0.65);
+}
+
+.hud-pause-btn.is-paused:hover {
+  background: rgba(243, 182, 83, 0.25);
+  border-color: var(--hud-gold);
 }
 
 .hud-progress-track {
   width: 100%;
-  height: 4px;
+  height: 3px;
   background: #0d1217;
   border: 1px solid #253342;
   box-sizing: border-box;
@@ -220,8 +243,9 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  height: 18px;
+  gap: 3px;
+  height: auto;
+  min-height: 18px;
 }
 
 .hud-mature-row[hidden],
@@ -232,17 +256,17 @@ body.is-dragging * {
 .hud-harvest-btn {
   flex: 1;
   min-width: 0;
-  height: 18px;
-  padding: 0 7px;
+  height: 14px;
+  padding: 0 5px;
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: #1a1306;
   background: linear-gradient(180deg, #ffd479 0%, #f3b653 100%);
   border: 1px solid #ffe6a8;
   box-shadow:
-    0 0 8px rgba(243, 182, 83, 0.45),
+    0 0 6px rgba(243, 182, 83, 0.42),
     inset 0 -1px 0 rgba(163, 98, 12, 0.55);
   cursor: pointer;
   white-space: nowrap;
@@ -272,15 +296,15 @@ body.is-dragging * {
 }
 
 .hud-species-dots {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(5, 8px);
+  gap: 2px;
   flex-shrink: 0;
 }
 
 .hud-species-choice {
-  width: 11px;
-  height: 11px;
+  width: 8px;
+  height: 8px;
   padding: 0;
   border: 1px solid rgba(10, 14, 18, 0.9);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
@@ -295,4 +319,38 @@ body.is-dragging * {
 
 .hud-species-choice.is-next {
   outline: 1px solid #f3b653;
+}
+
+.widget-root[data-scale="2"] .hud-pill {
+  min-width: 112px;
+  padding: 2px 4px;
+  font-size: 8px;
+  gap: 2px;
+}
+
+.widget-root[data-scale="2"] .hud-top {
+  gap: 3px;
+}
+
+.widget-root[data-scale="2"] .hud-stage {
+  font-size: 8px;
+  max-width: 54px;
+}
+
+.widget-root[data-scale="2"] .hud-count {
+  font-size: 7.5px;
+}
+
+.widget-root[data-scale="2"] .hud-paused {
+  padding: 0 2px;
+  font-size: 6.5px;
+}
+
+.widget-root[data-scale="2"] .hud-mature-row {
+  gap: 3px;
+}
+
+.widget-root[data-scale="2"] .hud-harvest-btn {
+  padding: 0 4px;
+  font-size: 7.5px;
 }

@@ -10,7 +10,14 @@ import {
   getGrowthStage,
   renderStaticTreeToCanvas,
 } from '../engine';
-import { AppState, GrowthPace, SaveProgressInfo, WidgetScale } from '../shared/types';
+import {
+  AppState,
+  DEFAULT_GROWTH_PACE,
+  GrowthPace,
+  HookStatus,
+  SaveProgressInfo,
+  WidgetScale,
+} from '../shared/types';
 import { getGrowTypeAPI } from '../widget/browserFallback';
 import { createMeadowRenderer } from './meadowRenderer';
 
@@ -20,7 +27,14 @@ const SPECIES_PREVIEW_SEEDS: Record<SpeciesId, number> = {
   pine: 350377,
   maple: 479909,
   bonsai: 611953,
+  willow: 746773,
+  palm: 882377,
+  wisteria: 1020379,
+  ginkgo: 1159523,
+  baobab: 1299709,
 };
+
+const getTestStep = (target: number): number => Math.max(50, Math.round(target / 50));
 
 function mustElement<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -36,10 +50,17 @@ function getNextSpecies(current: SpeciesId): SpeciesId {
   return SPECIES_ORDER[(idx + 1) % SPECIES_ORDER.length];
 }
 
+function formatStreak(days: number): string {
+  const safeDays = Math.max(0, Math.floor(days));
+  return safeDays === 1 ? '1 day' : `${safeDays.toLocaleString()} days`;
+}
+
 function main(): void {
   const api = getGrowTypeAPI();
 
   // Header status badges
+  const headerHookBadge = mustElement<HTMLSpanElement>('header-hook-badge');
+  const restartHookBtn = mustElement<HTMLButtonElement>('restart-hook-btn');
   const headerPausedBadge = mustElement<HTMLSpanElement>('header-paused-badge');
   const headerGhostBadge = mustElement<HTMLSpanElement>('header-ghost-badge');
   const headerSpeciesBadge = mustElement<HTMLSpanElement>('header-species-badge');
@@ -59,6 +80,7 @@ function main(): void {
   const statToday = mustElement<HTMLElement>('stat-today');
   const statLifetime = mustElement<HTMLElement>('stat-lifetime');
   const statTrees = mustElement<HTMLElement>('stat-trees');
+  const statStreak = mustElement<HTMLElement>('stat-streak');
 
   // Settings elements
   const settingsFeedback = mustElement<HTMLSpanElement>('settings-feedback');
@@ -71,6 +93,8 @@ function main(): void {
   const saveStatusText = mustElement<HTMLSpanElement>('save-status-text');
   const saveNowBtn = mustElement<HTMLButtonElement>('save-now-btn');
   const openSaveFolderBtn = mustElement<HTMLButtonElement>('open-save-folder-btn');
+  const exportBackupBtn = mustElement<HTMLButtonElement>('export-backup-btn');
+  const importBackupBtn = mustElement<HTMLButtonElement>('import-backup-btn');
   const resetPositionBtn = mustElement<HTMLButtonElement>('reset-position-btn');
 
   // Meadow elements
@@ -100,7 +124,6 @@ function main(): void {
   let currentState: AppState | null = null;
   let pendingSpeciesSwitch: SpeciesId | null = null;
   let feedbackTimer: number | null = null;
-  let saveRefreshTimer: number | null = null;
   let lastHeroTreeId: string | null = null;
   let lastHeroStage: GrowthStage = 'seed';
   let lastHeroTreeSignature = '';
@@ -122,12 +145,22 @@ function main(): void {
     saveStatusText.textContent = `Auto-saved · ${hh}:${mm}:${ss}`;
   };
 
-  const refreshSaveInfoSoon = (): void => {
-    if (saveRefreshTimer !== null) return;
-    saveRefreshTimer = window.setTimeout(() => {
-      saveRefreshTimer = null;
-      void api.getSaveInfo().then(renderSaveInfo);
-    }, 1000);
+  const renderHookStatus = (status: HookStatus): void => {
+    headerHookBadge.classList.remove('is-hook-connected', 'is-hook-starting', 'is-hook-error');
+    if (status.state === 'connected') {
+      headerHookBadge.textContent = 'Hook Active';
+      headerHookBadge.classList.add('is-hook-connected');
+      headerHookBadge.title = 'Global keystroke hook is active';
+    } else if (status.state === 'error') {
+      headerHookBadge.textContent = 'Hook Offline';
+      headerHookBadge.classList.add('is-hook-error');
+      headerHookBadge.title = status.error ?? 'Global keystroke hook offline';
+    } else {
+      headerHookBadge.textContent = 'Hook Starting';
+      headerHookBadge.classList.add('is-hook-starting');
+      headerHookBadge.title = 'Starting global keystroke hook...';
+    }
+    restartHookBtn.hidden = status.state !== 'error';
   };
 
   const syncHeroTree = (tree: AppState['activeTree']): void => {
@@ -137,15 +170,17 @@ function main(): void {
     heroScene.setTree(tree);
   };
 
-  const showFeedback = (message: string): void => {
+  const showFeedback = (message: string, isError = false): void => {
     settingsFeedback.textContent = message;
+    settingsFeedback.classList.toggle('is-error', isError);
     if (feedbackTimer !== null) {
       window.clearTimeout(feedbackTimer);
     }
     feedbackTimer = window.setTimeout(() => {
       feedbackTimer = null;
       settingsFeedback.textContent = '';
-    }, 2000);
+      settingsFeedback.classList.remove('is-error');
+    }, isError ? 3500 : 2000);
   };
 
   const hideSpeciesConfirm = (): void => {
@@ -246,6 +281,7 @@ function main(): void {
     todayKeystrokes: number,
     totalKeystrokes: number,
     forestCount: number,
+    streakDays: number,
   ): void => {
     const meta = SPECIES_META[species];
     const progress = getGrowthProgress({ keystrokes, targetKeystrokes });
@@ -275,12 +311,16 @@ function main(): void {
     heroProgressPct.textContent = `${Math.floor(progress * 100)}%`;
     heroProgressFill.style.width = `${(progress * 100).toFixed(2)}%`;
 
+    const testStep = getTestStep(targetKeystrokes);
+    testKeysBtn.textContent = `Test +${testStep.toLocaleString()} Keys`;
+
     harvestTreeBtn.disabled = !isMature;
     harvestTreeBtn.classList.toggle('is-ready', isMature);
 
     statToday.textContent = todayKeystrokes.toLocaleString();
     statLifetime.textContent = totalKeystrokes.toLocaleString();
     statTrees.textContent = forestCount.toLocaleString();
+    statStreak.textContent = formatStreak(streakDays);
 
     headerSpeciesBadge.textContent = meta.name;
     headerSpeciesBadge.style.borderColor = meta.accentHex;
@@ -302,6 +342,7 @@ function main(): void {
       nextState.todayKeystrokes,
       nextState.totalKeystrokes,
       nextState.forest.length,
+      nextState.streakDays,
     );
 
     // Sync settings controls
@@ -336,12 +377,12 @@ function main(): void {
     }
 
     meadow.update(nextState.forest);
-    refreshSaveInfoSoon();
   };
 
   // Hero button handlers
   testKeysBtn.addEventListener('click', async () => {
-    const nextState = await api.simulateKeystrokes(50);
+    const step = getTestStep(currentState?.activeTree.targetKeystrokes ?? DEFAULT_GROWTH_PACE);
+    const nextState = await api.simulateKeystrokes(step);
     applyState(nextState);
   });
 
@@ -422,6 +463,53 @@ function main(): void {
     await api.openSaveFolder();
   });
 
+  exportBackupBtn.addEventListener('click', async () => {
+    exportBackupBtn.disabled = true;
+    try {
+      const result = await api.exportBackup();
+      if (result.canceled) return;
+      if (result.ok) {
+        showFeedback('Backup exported!');
+      } else {
+        showFeedback(result.error ?? 'Backup export failed.', true);
+      }
+    } finally {
+      exportBackupBtn.disabled = false;
+    }
+  });
+
+  importBackupBtn.addEventListener('click', async () => {
+    importBackupBtn.disabled = true;
+    try {
+      const result = await api.importBackup();
+      if (result.canceled) return;
+      if (result.ok) {
+        if (result.state) {
+          applyState(result.state);
+        } else {
+          const nextState = await api.getState();
+          applyState(nextState);
+        }
+        showFeedback('Backup restored!');
+      } else {
+        showFeedback(result.error ?? 'Backup import failed.', true);
+      }
+    } finally {
+      importBackupBtn.disabled = false;
+    }
+  });
+
+  restartHookBtn.addEventListener('click', async () => {
+    restartHookBtn.disabled = true;
+    try {
+      const status = await api.restartKeyHook();
+      renderHookStatus(status);
+      showFeedback('Restarting keystroke hook...');
+    } finally {
+      restartHookBtn.disabled = false;
+    }
+  });
+
   resetPositionBtn.addEventListener('click', async () => {
     await api.resetWidgetPosition();
     showFeedback('Widget position reset');
@@ -431,6 +519,9 @@ function main(): void {
   const unsubscribeState = api.onStateUpdated((nextState) => {
     applyState(nextState);
   });
+
+  const unsubscribeSaveInfo = api.onSaveInfoUpdated(renderSaveInfo);
+  const unsubscribeHookStatus = api.onHookStatus(renderHookStatus);
 
   const unsubscribeTick = api.onKeystrokeTick((payload) => {
     heroScene.onKeystroke(payload.count);
@@ -448,6 +539,7 @@ function main(): void {
       ...currentState,
       totalKeystrokes: Math.max(currentState.totalKeystrokes, payload.totalKeystrokes),
       todayKeystrokes: Math.max(currentState.todayKeystrokes, payload.todayKeystrokes),
+      streakDays: payload.streakDays,
       activeTree: updatedTree,
     };
     syncHeroTree(updatedTree);
@@ -459,24 +551,23 @@ function main(): void {
       currentState.todayKeystrokes,
       currentState.totalKeystrokes,
       currentState.forest.length,
+      currentState.streakDays,
     );
-    refreshSaveInfoSoon();
   });
 
   heroScene.start();
   void api.getState().then(applyState);
   void api.getSaveInfo().then(renderSaveInfo);
+  void api.getHookStatus().then(renderHookStatus);
 
   window.addEventListener('beforeunload', () => {
     if (feedbackTimer !== null) {
       window.clearTimeout(feedbackTimer);
       feedbackTimer = null;
     }
-    if (saveRefreshTimer !== null) {
-      window.clearTimeout(saveRefreshTimer);
-      saveRefreshTimer = null;
-    }
     unsubscribeState();
+    unsubscribeSaveInfo();
+    unsubscribeHookStatus();
     unsubscribeTick();
     meadow.destroy();
     heroScene.destroy();

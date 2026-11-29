@@ -76,6 +76,13 @@ describe('generateTreeSkeleton', () => {
     const pine = generateTreeSkeleton('pine', 101);
     const maple = generateTreeSkeleton('maple', 101);
     const bonsai = generateTreeSkeleton('bonsai', 101);
+    const willow = generateTreeSkeleton('willow', 101);
+    const palm = generateTreeSkeleton('palm', 101);
+    const wisteria = generateTreeSkeleton('wisteria', 101);
+    const ginkgo = generateTreeSkeleton('ginkgo', 101);
+    const baobab = generateTreeSkeleton('baobab', 101);
+
+    expect(SPECIES_ORDER).toHaveLength(10);
 
     expect(oak.potStyle).toBe('terracotta');
     expect(oak.accents.some((a) => a.kind === 'acorn')).toBe(true);
@@ -97,6 +104,28 @@ describe('generateTreeSkeleton', () => {
     expect(bonsai.zenStone).toBeDefined();
     expect(bonsai.foliageClusters.every((c) => c.shape === 'cloudPad')).toBe(true);
     expect(bonsai.accents.some((a) => a.kind === 'bonsaiBloom')).toBe(true);
+
+    expect(willow.potStyle).toBe('stoneMound');
+    expect(willow.foliageClusters.some((c) => c.shape === 'willowDrape')).toBe(true);
+    expect(willow.accents.some((a) => a.kind === 'dewdrop')).toBe(true);
+
+    expect(palm.potStyle).toBe('sandMound');
+    expect(palm.branches).toHaveLength(0);
+    expect(palm.foliageClusters.every((c) => c.shape === 'palmFrond')).toBe(true);
+    expect(palm.accents.some((a) => a.kind === 'coconut')).toBe(true);
+
+    expect(wisteria.potStyle).toBe('ceramicTray');
+    expect(wisteria.foliageClusters.some((c) => c.shape === 'wisteriaDrop')).toBe(true);
+    expect(wisteria.accents.some((a) => a.kind === 'blossom')).toBe(true);
+
+    expect(ginkgo.potStyle).toBe('slatePot');
+    expect(ginkgo.foliageClusters.every((c) => c.shape === 'fanLeaf')).toBe(true);
+    expect(ginkgo.accents.some((a) => a.kind === 'ginkgoFan')).toBe(true);
+
+    expect(baobab.potStyle).toBe('terracotta');
+    expect(baobab.trunkSegments[0].r0).toBeGreaterThanOrEqual(5);
+    expect(baobab.foliageClusters.some((c) => c.shape === 'cloudPad')).toBe(true);
+    expect(baobab.accents.some((a) => a.kind === 'baobabFlower')).toBe(true);
 
     for (const species of SPECIES_ORDER) {
       expect(PALETTES[species].bark).toHaveLength(4);

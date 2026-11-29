@@ -1,8 +1,19 @@
-import { BrowserWindow, type Rectangle, app, ipcMain, powerMonitor, screen, shell } from 'electron';
+import {
+  BrowserWindow,
+  type Rectangle,
+  app,
+  dialog,
+  ipcMain,
+  powerMonitor,
+  screen,
+  shell,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   type AppState,
+  type BackupResult,
+  type HookStatus,
   type KeystrokeTickPayload,
   SPECIES_ORDER,
   type SpeciesId,
@@ -14,7 +25,7 @@ import {
   getGrowthStage,
 } from '../src/shared/types';
 import { KeyHookBridge } from './keyHookBridge';
-import { StateStore } from './store';
+import { StateStore, isValidSpecies } from './store';
 import { GrowTypeTray } from './tray';
 
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
@@ -23,9 +34,10 @@ const KEY_HOOK_PATH = path.join(PROJECT_ROOT, 'native', 'KeyHook.exe');
 const LAUNCHER_PATH = path.join(PROJECT_ROOT, 'GrowType.exe');
 const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 
-const WIDGET_PAD_X = 24;
+const WIDGET_PAD_X = 16;
 const WIDGET_PAD_Y = 52;
-const WORKAREA_MARGIN = 16;
+const WORKAREA_MARGIN_X = 6;
+const WORKAREA_MARGIN_BOTTOM = 0;
 const TRAY_THROTTLE_MS = 2000;
 
 function getWidgetSize(scale: WidgetScale): { width: number; height: number } {
@@ -62,8 +74,8 @@ function clampToWorkArea(
 function getDefaultWidgetPosition(width: number, height: number): { x: number; y: number } {
   const workArea = screen.getPrimaryDisplay().workArea;
   return clampToWorkArea(
-    workArea.x + workArea.width - width - WORKAREA_MARGIN,
-    workArea.y + workArea.height - height - WORKAREA_MARGIN,
+    workArea.x + workArea.width - width - WORKAREA_MARGIN_X,
+    workArea.y + workArea.height - height - WORKAREA_MARGIN_BOTTOM,
     width,
     height,
     workArea
@@ -156,6 +168,7 @@ function bootstrap(): void {
   let tray: GrowTypeTray | null = null;
   let keyHookBridge: KeyHookBridge | null = null;
 
+  let hookStatus: HookStatus = { state: 'starting', error: null };
   let lastTrayUpdateMs = 0;
   let trayUpdateTimer: ReturnType<typeof setTimeout> | null = null;
   let cleanupStarted = false;
@@ -189,7 +202,28 @@ function bootstrap(): void {
       trayUpdateTimer = null;
     }
     lastTrayUpdateMs = Date.now();
-    tray?.update(state);
+    tray?.update(state, hookStatus);
+  };
+
+  const updateHookStatus = (next: HookStatus): void => {
+    hookStatus = next;
+    for (const win of getOpenWindows()) {
+      win.webContents.send('hook:status', hookStatus);
+    }
+    if (tray) {
+      flushTrayUpdate(store.getState());
+    }
+  };
+
+  const restartKeyHook = async (): Promise<HookStatus> => {
+    if (!keyHookBridge) {
+      updateHookStatus({ state: 'error', error: 'KeyHook bridge is not initialized.' });
+      return hookStatus;
+    }
+    await keyHookBridge.stop();
+    updateHookStatus({ state: 'starting', error: null });
+    keyHookBridge.start();
+    return hookStatus;
   };
 
   const scheduleTrayUpdate = (forceImmediate: boolean, state: AppState): void => {
@@ -285,6 +319,13 @@ function bootstrap(): void {
   };
 
   const harvestAndPlant = (nextSpecies: SpeciesId): AppState => {
+    const current = store.getState();
+    if (
+      !isValidSpecies(nextSpecies) ||
+      current.activeTree.keystrokes < current.activeTree.targetKeystrokes
+    ) {
+      return current;
+    }
     const nextState = store.harvestAndPlant(nextSpecies);
     broadcastState(nextState);
     flushTrayUpdate(nextState);
@@ -292,6 +333,9 @@ function bootstrap(): void {
   };
 
   const plantSpecies = (species: SpeciesId): AppState => {
+    if (!isValidSpecies(species)) {
+      return store.getState();
+    }
     const nextState = store.plantSpecies(species);
     broadcastState(nextState);
     flushTrayUpdate(nextState);
@@ -310,13 +354,30 @@ function bootstrap(): void {
       todayKeystrokes: nextState.todayKeystrokes,
       treeKeystrokes: nextState.activeTree.keystrokes,
       targetKeystrokes: nextState.activeTree.targetKeystrokes,
+      streakDays: nextState.streakDays,
     });
-    broadcastState(nextState);
 
     const becameMature =
       prev.activeTree.keystrokes < prev.activeTree.targetKeystrokes &&
       nextState.activeTree.keystrokes >= nextState.activeTree.targetKeystrokes;
-    scheduleTrayUpdate(forceTray || nextStage !== prevStage || becameMature, nextState);
+
+    if (
+      nextStage !== prevStage ||
+      becameMature ||
+      nextState.todayDate !== prev.todayDate ||
+      nextState.streakDays !== prev.streakDays ||
+      forceTray
+    ) {
+      broadcastState(nextState);
+    }
+
+    scheduleTrayUpdate(
+      forceTray ||
+        nextStage !== prevStage ||
+        becameMature ||
+        nextState.streakDays !== prev.streakDays,
+      nextState
+    );
     return nextState;
   };
 
@@ -409,7 +470,7 @@ function bootstrap(): void {
     );
 
     ipcMain.handle('tree:simulateKeystrokes', (_event, count: number) => {
-      const normalized = Math.max(0, Math.min(10000, Math.floor(Number(count) || 0)));
+      const normalized = Math.max(0, Math.min(25000, Math.floor(Number(count) || 0)));
       if (normalized <= 0) {
         return store.getState();
       }
@@ -438,7 +499,8 @@ function bootstrap(): void {
       if (!Number.isFinite(x) || !Number.isFinite(y)) {
         return;
       }
-      widgetWin.setPosition(Math.round(x), Math.round(y));
+      const { width, height } = getWidgetSize(store.getState().settings.scale);
+      setWidgetBounds(widgetWin, x, y, width, height);
     });
 
     ipcMain.on('widget:moveEnd', (_event, x: number, y: number) => {
@@ -473,6 +535,80 @@ function bootstrap(): void {
     ipcMain.handle('state:openSaveFolder', () => {
       store.flushSync();
       shell.showItemInFolder(store.getSaveInfo().filePath);
+    });
+
+    ipcMain.handle('hook:getStatus', () => hookStatus);
+
+    ipcMain.handle('hook:restart', () => restartKeyHook());
+
+    ipcMain.handle('backup:export', async (): Promise<BackupResult> => {
+      try {
+        store.flushSync();
+        const state = store.getState();
+        const parent = forestWin && !forestWin.isDestroyed() ? forestWin : widgetWin;
+        const options: Electron.SaveDialogOptions = {
+          title: 'Export GrowType Backup',
+          defaultPath: `growtype-backup-${state.todayDate}.json`,
+          filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+        };
+        const result = parent
+          ? await dialog.showSaveDialog(parent, options)
+          : await dialog.showSaveDialog(options);
+
+        if (result.canceled || !result.filePath) {
+          return { ok: false, canceled: true };
+        }
+
+        fs.writeFileSync(result.filePath, JSON.stringify(state, null, 2), 'utf8');
+        return { ok: true, filePath: result.filePath };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    });
+
+    ipcMain.handle('backup:import', async (): Promise<BackupResult> => {
+      try {
+        const parent = forestWin && !forestWin.isDestroyed() ? forestWin : widgetWin;
+        const options: Electron.OpenDialogOptions = {
+          title: 'Import GrowType Backup',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+        };
+        const result = parent
+          ? await dialog.showOpenDialog(parent, options)
+          : await dialog.showOpenDialog(options);
+
+        if (result.canceled || result.filePaths.length === 0) {
+          return { ok: false, canceled: true };
+        }
+
+        const filePath = result.filePaths[0];
+        const rawText = fs.readFileSync(filePath, 'utf8');
+        const parsed = JSON.parse(rawText) as unknown;
+        const nextState = store.importStateFromObject(parsed);
+
+        if (widgetWin && !widgetWin.isDestroyed()) {
+          widgetWin.setAlwaysOnTop(nextState.settings.alwaysOnTop);
+          syncWidgetMousePolicy(nextState.settings);
+          const { width, height } = getWidgetSize(nextState.settings.scale);
+          const pos = resolveInitialPosition(nextState.settings.windowPosition, width, height);
+          setWidgetBounds(widgetWin, pos.x, pos.y, width, height);
+        }
+
+        syncLoginItemSettings(nextState.settings.launchAtLogin);
+        broadcastState(nextState);
+        flushTrayUpdate(nextState);
+
+        return { ok: true, filePath, state: nextState };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
     });
   };
 
@@ -525,7 +661,13 @@ function bootstrap(): void {
     app.setAppUserModelId('com.growtype.app');
 
     const statePath = path.join(app.getPath('userData'), 'growtype-state.json');
-    store = new StateStore(statePath);
+    store = new StateStore(statePath, {
+      onSaved: (info) => {
+        for (const win of getOpenWindows()) {
+          win.webContents.send('state:saved', info);
+        }
+      },
+    });
 
     if (store.getState().settings.launchAtLogin) {
       syncLoginItemSettings(true);
@@ -536,6 +678,15 @@ function bootstrap(): void {
     });
     powerMonitor.on('suspend', () => {
       store?.flushSync();
+    });
+    powerMonitor.on('resume', () => {
+      if (!keyHookBridge) {
+        return;
+      }
+      void keyHookBridge.stop().then(() => {
+        updateHookStatus({ state: 'starting', error: null });
+        keyHookBridge?.start();
+      });
     });
 
     registerIpcHandlers();
@@ -552,8 +703,14 @@ function bootstrap(): void {
         const nextSpecies = SPECIES_ORDER[(idx + 1) % SPECIES_ORDER.length];
         harvestAndPlant(nextSpecies);
       },
+      onRestartHook: () => {
+        void restartKeyHook();
+      },
       onSetScale: (scale) => {
         applySettingsUpdate({ scale });
+      },
+      onSetPace: (pace) => {
+        applySettingsUpdate({ targetKeystrokes: pace });
       },
       onToggleAlwaysOnTop: () => {
         const current = store.getState().settings.alwaysOnTop;
@@ -590,8 +747,12 @@ function bootstrap(): void {
         }
         recordTicksAndBroadcast(1);
       },
+      onReady: () => {
+        updateHookStatus({ state: 'connected', error: null });
+      },
       onError: (err) => {
         console.error('[main] KeyHook error:', err.message);
+        updateHookStatus({ state: 'error', error: err.message });
       },
     });
     keyHookBridge.start();

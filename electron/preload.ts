@@ -2,7 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppState,
   GrowTypeAPI,
+  HookStatus,
   KeystrokeTickPayload,
+  SaveProgressInfo,
   SpeciesId,
   WidgetSettings,
 } from '../src/shared/types';
@@ -62,7 +64,35 @@ const api: GrowTypeAPI = {
 
   getSaveInfo: () => ipcRenderer.invoke('state:getSaveInfo'),
 
+  onSaveInfoUpdated: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, info: SaveProgressInfo) => {
+      cb(info);
+    };
+    ipcRenderer.on('state:saved', listener);
+    return () => {
+      ipcRenderer.removeListener('state:saved', listener);
+    };
+  },
+
   openSaveFolder: () => ipcRenderer.invoke('state:openSaveFolder'),
+
+  getHookStatus: () => ipcRenderer.invoke('hook:getStatus'),
+
+  onHookStatus: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: HookStatus) => {
+      cb(status);
+    };
+    ipcRenderer.on('hook:status', listener);
+    return () => {
+      ipcRenderer.removeListener('hook:status', listener);
+    };
+  },
+
+  restartKeyHook: () => ipcRenderer.invoke('hook:restart'),
+
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+
+  importBackup: () => ipcRenderer.invoke('backup:import'),
 };
 
 contextBridge.exposeInMainWorld('growtype', api);

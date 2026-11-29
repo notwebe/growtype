@@ -17,7 +17,7 @@ import { AmbientLifeSystem } from './ambientLife';
 import { PALETTES, Rgba, SpeciesPalette } from './palettes';
 import { ParticleSystem } from './particles';
 import { createPrng, Prng } from './prng';
-import { isPixelOpaque, renderTreeToBuffer } from './treeRenderer';
+import { createRenderScratch, isPixelOpaque, RenderScratch, renderTreeToBuffer } from './treeRenderer';
 import { generateTreeSkeleton, TreeSkeleton } from './treeSkeleton';
 
 export {
@@ -37,12 +37,13 @@ export {
   createPrng,
   PALETTES,
   generateTreeSkeleton,
+  createRenderScratch,
   renderTreeToBuffer,
   isPixelOpaque,
   ParticleSystem,
   AmbientLifeSystem,
 };
-export type { Prng, Rgba, SpeciesPalette, TreeSkeleton };
+export type { Prng, Rgba, SpeciesPalette, TreeSkeleton, RenderScratch };
 
 export interface TreeSceneOptions {
   scale?: number;
@@ -56,13 +57,14 @@ const BAYER_SKY: readonly [readonly [number, number], readonly [number, number]]
 ];
 
 function writeBufferToCanvas(
-  canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
-  buffer: Uint8ClampedArray
-): void {
-  const imageData = ctx.createImageData(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  buffer: Uint8ClampedArray,
+  cachedImageData: ImageData | null = null
+): ImageData {
+  const imageData = cachedImageData ?? ctx.createImageData(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   imageData.data.set(buffer);
   ctx.putImageData(imageData, 0, 0);
+  return imageData;
 }
 
 function configurePixelCanvas(canvas: HTMLCanvasElement, scale?: number): CanvasRenderingContext2D | null {
@@ -162,7 +164,7 @@ export function renderStaticTreeToCanvas(
 
   const skeleton = generateTreeSkeleton(species, seed);
   const buffer = renderTreeToBuffer(skeleton, progress ?? 1, 0, 0);
-  writeBufferToCanvas(canvas, ctx, buffer);
+  writeBufferToCanvas(ctx, buffer);
 }
 
 /**
@@ -186,16 +188,25 @@ export class TreeScene {
   private rafId: number | null = null;
   private running = false;
   private destroyed = false;
-  private lastTimestampMs: number | null = null;
+  private lastRenderMs: number | null = null;
+  private forceNextRender = false;
   private elapsedSec = 0;
   private rustleAmount = 0;
 
-  private lastTreeBuffer: Uint8ClampedArray = new Uint8ClampedArray(
-    VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4
-  );
+  private cachedHour = 12;
+  private lastHourCheckSec = -1;
+
+  private treeScratch: RenderScratch = createRenderScratch();
+  private skyBuffer: Uint8ClampedArray | null = null;
+  private skyIsEvening: boolean | null = null;
+  private cachedImageData: ImageData | null = null;
+
+  private lastTreeBuffer: Uint8ClampedArray = this.treeScratch.buffer;
   private compositeBuffer: Uint8ClampedArray = new Uint8ClampedArray(
     VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4
   );
+
+  private visibilityHandler: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, options: TreeSceneOptions = {}) {
     this.canvas = canvas;
@@ -203,6 +214,22 @@ export class TreeScene {
     this.enableAmbientLife = options.ambientLife ?? true;
     this.background = options.background ?? 'transparent';
     this.ctx = configurePixelCanvas(this.canvas, this.scale);
+
+    if (typeof document !== 'undefined') {
+      this.visibilityHandler = () => {
+        if (this.destroyed) return;
+        if (document.hidden) {
+          if (this.rafId !== null) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+          }
+        } else if (this.running) {
+          this.lastRenderMs = null;
+          this.scheduleFrame();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityHandler);
+    }
   }
 
   setTree(tree: TreeRecord): void {
@@ -217,6 +244,7 @@ export class TreeScene {
       this.particles.clear();
     }
     this.progress = getGrowthProgress(tree);
+    this.forceNextRender = true;
     this.renderFrame(0);
   }
 
@@ -225,37 +253,72 @@ export class TreeScene {
     const n = Math.max(1, count);
     this.rustleAmount = Math.min(1.5, this.rustleAmount + Math.min(0.65, 0.3 * n));
     this.particles.spawnKeystroke(this.skeleton, this.progress, n);
+    this.forceNextRender = true;
+    this.renderFrame(0);
   }
 
   triggerStageUp(stage: GrowthStage): void {
     if (this.destroyed || !this.skeleton) return;
     this.rustleAmount = 1.4;
     this.particles.spawnStageBurst(this.skeleton, stage);
+    this.forceNextRender = true;
+    this.renderFrame(0);
   }
 
   setScale(scale: number): void {
     if (this.destroyed || scale <= 0) return;
     this.scale = scale;
     this.ctx = configurePixelCanvas(this.canvas, this.scale);
+    this.forceNextRender = true;
     this.renderFrame(0);
+  }
+
+  private tick = (nowMs: number): void => {
+    this.rafId = null;
+    if (!this.running || this.destroyed) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    const isActive =
+      this.rustleAmount > 0.01 ||
+      this.particles.count > 0 ||
+      (this.enableAmbientLife && this.ambientLife.isMovingFast());
+    const minIntervalMs = isActive ? 32 : 82;
+
+    if (
+      !this.forceNextRender &&
+      this.lastRenderMs !== null &&
+      nowMs - this.lastRenderMs < minIntervalMs
+    ) {
+      this.scheduleFrame();
+      return;
+    }
+
+    this.forceNextRender = false;
+    const dtSec =
+      this.lastRenderMs === null
+        ? 0.016
+        : Math.max(0, Math.min(0.1, (nowMs - this.lastRenderMs) / 1000));
+    this.lastRenderMs = nowMs;
+    this.elapsedSec += dtSec;
+    this.renderFrame(dtSec);
+
+    if (this.running && !this.destroyed && !(typeof document !== 'undefined' && document.hidden)) {
+      this.scheduleFrame();
+    }
+  };
+
+  private scheduleFrame(): void {
+    if (this.rafId === null && this.running && !this.destroyed) {
+      this.rafId = requestAnimationFrame(this.tick);
+    }
   }
 
   start(): void {
     if (this.destroyed || this.running) return;
     this.running = true;
-    this.lastTimestampMs = null;
-    const tick = (nowMs: number): void => {
-      if (!this.running || this.destroyed) return;
-      const dtSec =
-        this.lastTimestampMs === null
-          ? 0.016
-          : Math.max(0, Math.min(0.1, (nowMs - this.lastTimestampMs) / 1000));
-      this.lastTimestampMs = nowMs;
-      this.elapsedSec += dtSec;
-      this.renderFrame(dtSec);
-      this.rafId = requestAnimationFrame(tick);
-    };
-    this.rafId = requestAnimationFrame(tick);
+    this.lastRenderMs = null;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.scheduleFrame();
   }
 
   stop(): void {
@@ -264,15 +327,23 @@ export class TreeScene {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.lastTimestampMs = null;
+    this.lastRenderMs = null;
+    this.forceNextRender = false;
   }
 
   destroy(): void {
     this.stop();
     this.destroyed = true;
+    if (typeof document !== 'undefined' && this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
+    }
     this.particles.clear();
     this.tree = null;
     this.skeleton = null;
+    this.cachedImageData = null;
+    this.skyBuffer = null;
+    this.skyIsEvening = null;
   }
 
   /**
@@ -294,6 +365,33 @@ export class TreeScene {
     return isPixelOpaque(this.lastTreeBuffer, vx, vy, vRadius);
   }
 
+  /**
+   * Returns the topmost virtual Y row containing an opaque tree/pot pixel,
+   * or VIRTUAL_HEIGHT when the buffer is empty.
+   */
+  getOpaqueTopVirtualY(): number {
+    for (let y = 0; y < VIRTUAL_HEIGHT; y++) {
+      const rowStart = y * VIRTUAL_WIDTH * 4;
+      for (let x = 0; x < VIRTUAL_WIDTH; x++) {
+        if (this.lastTreeBuffer[rowStart + x * 4 + 3] > 0) {
+          return y;
+        }
+      }
+    }
+    return VIRTUAL_HEIGHT;
+  }
+
+  private ensureSkyBuffer(isEvening: boolean): Uint8ClampedArray {
+    if (this.skyBuffer === null || this.skyIsEvening !== isEvening) {
+      if (this.skyBuffer === null) {
+        this.skyBuffer = new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4);
+      }
+      drawSkyBackdrop(this.skyBuffer, isEvening);
+      this.skyIsEvening = isEvening;
+    }
+    return this.skyBuffer;
+  }
+
   private renderFrame(dtSec: number): void {
     if (!this.ctx) return;
 
@@ -301,14 +399,22 @@ export class TreeScene {
       this.rustleAmount = Math.max(0, this.rustleAmount - dtSec * 2.2);
     }
 
-    const hour = new Date().getHours();
+    if (this.lastHourCheckSec < 0 || this.elapsedSec - this.lastHourCheckSec >= 30) {
+      this.cachedHour = new Date().getHours();
+      this.lastHourCheckSec = this.elapsedSec;
+    }
+    const hour = this.cachedHour;
     const isEvening = hour >= 19 || hour < 5;
 
     if (!this.skeleton || !this.tree) {
       this.lastTreeBuffer.fill(0);
       if (this.background === 'sky') {
-        drawSkyBackdrop(this.compositeBuffer, isEvening);
-        writeBufferToCanvas(this.canvas, this.ctx, this.compositeBuffer);
+        this.compositeBuffer.set(this.ensureSkyBuffer(isEvening));
+        this.cachedImageData = writeBufferToCanvas(
+          this.ctx,
+          this.compositeBuffer,
+          this.cachedImageData
+        );
       } else {
         this.ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
       }
@@ -322,12 +428,13 @@ export class TreeScene {
       this.skeleton,
       this.progress,
       this.elapsedSec,
-      this.rustleAmount
+      this.rustleAmount,
+      this.treeScratch
     );
 
     // 2. Prepare composite output buffer
     if (this.background === 'sky') {
-      drawSkyBackdrop(this.compositeBuffer, isEvening);
+      this.compositeBuffer.set(this.ensureSkyBuffer(isEvening));
       compositeOver(this.compositeBuffer, this.lastTreeBuffer);
     } else {
       this.compositeBuffer.set(this.lastTreeBuffer);
@@ -337,7 +444,14 @@ export class TreeScene {
     if (dtSec > 0) {
       this.particles.update(dtSec, this.skeleton, this.progress, this.elapsedSec);
       if (this.enableAmbientLife) {
-        this.ambientLife.update(dtSec, this.skeleton, this.progress, this.elapsedSec, hour);
+        this.ambientLife.update(
+          dtSec,
+          this.skeleton,
+          this.progress,
+          this.elapsedSec,
+          hour,
+          this.rustleAmount
+        );
       }
     }
 
@@ -352,6 +466,10 @@ export class TreeScene {
       );
     }
 
-    writeBufferToCanvas(this.canvas, this.ctx, this.compositeBuffer);
+    this.cachedImageData = writeBufferToCanvas(
+      this.ctx,
+      this.compositeBuffer,
+      this.cachedImageData
+    );
   }
 }

@@ -1,6 +1,9 @@
 import { Menu, type MenuItemConstructorOptions, Tray, nativeImage } from 'electron';
 import {
   type AppState,
+  GROWTH_PACE_OPTIONS,
+  type GrowthPace,
+  type HookStatus,
   SPECIES_META,
   STAGE_LABELS,
   type WidgetScale,
@@ -11,7 +14,9 @@ import {
 export interface TrayHandlers {
   onOpenForest: () => void;
   onHarvest: () => void;
+  onRestartHook: () => void;
   onSetScale: (scale: WidgetScale) => void;
+  onSetPace: (pace: GrowthPace) => void;
   onToggleAlwaysOnTop: () => void;
   onToggleClickThrough: () => void;
   onTogglePaused: () => void;
@@ -24,6 +29,7 @@ export interface TrayHandlers {
 export class GrowTypeTray {
   private readonly tray: Tray;
   private readonly handlers: TrayHandlers;
+  private lastHookStatus?: HookStatus;
 
   constructor(iconPath: string, initialState: AppState, handlers: TrayHandlers) {
     this.handlers = handlers;
@@ -40,7 +46,12 @@ export class GrowTypeTray {
     this.update(initialState);
   }
 
-  update(state: AppState): void {
+  update(state: AppState, hookStatus?: HookStatus): void {
+    if (hookStatus !== undefined) {
+      this.lastHookStatus = hookStatus;
+    }
+    const effectiveHookStatus = hookStatus ?? this.lastHookStatus;
+
     const { activeTree, settings } = state;
     const progress = getGrowthProgress(activeTree);
     const stage = getGrowthStage(progress);
@@ -49,15 +60,28 @@ export class GrowTypeTray {
     const canHarvest = activeTree.keystrokes >= activeTree.targetKeystrokes;
 
     const pausedSuffix = settings.paused ? ' [Paused]' : '';
+    const hookOffline = effectiveHookStatus?.state === 'error';
+    const hookSuffix = hookOffline ? ' [Hook Offline]' : '';
     this.tray.setToolTip(
-      `GrowType — ${speciesName} (${stageLabel}: ${activeTree.keystrokes}/${activeTree.targetKeystrokes})${pausedSuffix}`
+      `GrowType — ${speciesName} (${stageLabel}: ${activeTree.keystrokes}/${activeTree.targetKeystrokes})${pausedSuffix}${hookSuffix}`
     );
+
+    const streakSuffix = state.streakDays > 0 ? ` · ${state.streakDays}d streak` : '';
+    const statusLabel = `${speciesName} · ${stageLabel} (${activeTree.keystrokes.toLocaleString()} / ${activeTree.targetKeystrokes.toLocaleString()})${streakSuffix}`;
 
     const template: MenuItemConstructorOptions[] = [
       {
-        label: `${speciesName} · ${stageLabel} (${activeTree.keystrokes.toLocaleString()} / ${activeTree.targetKeystrokes.toLocaleString()})`,
+        label: statusLabel,
         enabled: false,
       },
+      ...(hookOffline
+        ? [
+            {
+              label: 'Restart Keystroke Hook',
+              click: () => this.handlers.onRestartHook(),
+            } satisfies MenuItemConstructorOptions,
+          ]
+        : []),
       { type: 'separator' },
       {
         label: 'Open Forest Garden & Settings',
@@ -91,6 +115,15 @@ export class GrowTypeTray {
             click: () => this.handlers.onSetScale(4),
           },
         ],
+      },
+      {
+        label: 'Growth Pace',
+        submenu: GROWTH_PACE_OPTIONS.map((opt) => ({
+          label: `${opt.label} (${opt.shortLabel})`,
+          type: 'radio' as const,
+          checked: settings.targetKeystrokes === opt.value,
+          click: () => this.handlers.onSetPace(opt.value),
+        })),
       },
       {
         label: 'Always on Top',

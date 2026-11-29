@@ -1,10 +1,23 @@
-export type SpeciesId = 'oak' | 'sakura' | 'pine' | 'maple' | 'bonsai';
+export type SpeciesId = 'oak' | 'sakura' | 'pine' | 'maple' | 'bonsai' | 'willow' | 'palm' | 'wisteria' | 'ginkgo' | 'baobab';
 
 export type GrowthStage = 'seed' | 'sprout' | 'sapling' | 'young' | 'full' | 'ancient';
 
 export type WidgetScale = 2 | 3 | 4;
 
-export type GrowthPace = 300 | 1500 | 5000;
+export type GrowthPace = 1500 | 5000 | 10000 | 25000;
+
+export const DEFAULT_GROWTH_PACE: GrowthPace = 25000;
+
+export const GROWTH_PACE_OPTIONS: ReadonlyArray<{
+  value: GrowthPace;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 1500, label: 'Quick', shortLabel: '1.5k' },
+  { value: 5000, label: 'Standard', shortLabel: '5k' },
+  { value: 10000, label: 'Long', shortLabel: '10k' },
+  { value: 25000, label: 'Epic', shortLabel: '25k' },
+];
 
 export interface TreeRecord {
   id: string;
@@ -33,6 +46,8 @@ export interface AppState {
   totalKeystrokes: number;
   todayKeystrokes: number;
   todayDate: string; // YYYY-MM-DD local
+  streakDays: number;
+  lastActiveDate: string | null; // YYYY-MM-DD local
   settings: WidgetSettings;
 }
 
@@ -42,11 +57,27 @@ export interface KeystrokeTickPayload {
   todayKeystrokes: number;
   treeKeystrokes: number;
   targetKeystrokes: number;
+  streakDays: number;
 }
 
 export interface SaveProgressInfo {
   filePath: string;
   lastSavedAt: string | null;
+}
+
+export type HookStatusState = 'starting' | 'connected' | 'error';
+
+export interface HookStatus {
+  state: HookStatusState;
+  error: string | null;
+}
+
+export interface BackupResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  error?: string;
+  state?: AppState;
 }
 
 export interface SpeciesMeta {
@@ -56,7 +87,7 @@ export interface SpeciesMeta {
   accentHex: string;
 }
 
-export const SPECIES_ORDER: SpeciesId[] = ['oak', 'sakura', 'pine', 'maple', 'bonsai'];
+export const SPECIES_ORDER: SpeciesId[] = ['oak', 'sakura', 'pine', 'maple', 'bonsai', 'willow', 'palm', 'wisteria', 'ginkgo', 'baobab'];
 
 export const SPECIES_META: Record<SpeciesId, SpeciesMeta> = {
   oak: { id: 'oak', name: 'Emerald Oak', subtitle: 'Sturdy canopy, golden acorns & songbird', accentHex: '#52b788' },
@@ -64,6 +95,11 @@ export const SPECIES_META: Record<SpeciesId, SpeciesMeta> = {
   pine: { id: 'pine', name: 'Alpine Pine', subtitle: 'Layered spruce boughs & snow-dusted tips', accentHex: '#4ea89b' },
   maple: { id: 'maple', name: 'Autumn Maple', subtitle: 'Fiery amber foliage & crimson leaves', accentHex: '#e76f51' },
   bonsai: { id: 'bonsai', name: 'Zen Bonsai', subtitle: 'Sculpted cloud pads in a ceramic tray', accentHex: '#6c9a8b' },
+  willow: { id: 'willow', name: 'Weeping Willow', subtitle: 'Cascading jade drapes & glowing dewdrops', accentHex: '#7bd389' },
+  palm: { id: 'palm', name: 'Sunset Palm', subtitle: 'Curved ringed trunk, tropical fronds & coconuts', accentHex: '#f9c74f' },
+  wisteria: { id: 'wisteria', name: 'Wisteria', subtitle: 'Hanging lavender racemes & twilight moths', accentHex: '#c77dff' },
+  ginkgo: { id: 'ginkgo', name: 'Golden Ginkgo', subtitle: 'Radiant buttercup fan leaves & goldfinch', accentHex: '#ffd166' },
+  baobab: { id: 'baobab', name: 'Ancient Baobab', subtitle: 'Iconic bottle trunk & wide savanna crown', accentHex: '#e09f3e' },
 };
 
 export const VIRTUAL_WIDTH = 96;
@@ -118,7 +154,13 @@ export interface GrowTypeAPI {
   resetWidgetPosition(): Promise<void>;
   saveProgressNow(): Promise<SaveProgressInfo>;
   getSaveInfo(): Promise<SaveProgressInfo>;
+  onSaveInfoUpdated(cb: (info: SaveProgressInfo) => void): () => void;
   openSaveFolder(): Promise<void>;
+  getHookStatus(): Promise<HookStatus>;
+  onHookStatus(cb: (status: HookStatus) => void): () => void;
+  restartKeyHook(): Promise<HookStatus>;
+  exportBackup(): Promise<BackupResult>;
+  importBackup(): Promise<BackupResult>;
 }
 
 declare global {

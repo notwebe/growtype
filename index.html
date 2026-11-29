@@ -8,25 +8,34 @@
   </head>
   <body>
     <div id="widget-root" class="widget-root">
-      <div id="tree-stage" class="tree-stage">
-        <div id="milestone-toast" class="milestone-toast" role="status" aria-live="polite"></div>
-        <canvas id="tree-canvas" class="tree-canvas" aria-label="Growing pixel-art tree"></canvas>
-      </div>
+      <div id="milestone-toast" class="milestone-toast" role="status" aria-live="polite"></div>
 
       <div id="hud-pill" class="hud-pill" aria-label="Tree progress controls">
         <div class="hud-top">
           <span id="hud-species-dot" class="hud-species-dot" aria-hidden="true"></span>
           <span id="hud-stage" class="hud-stage">Seed</span>
           <span id="hud-paused" class="hud-paused" hidden>PAUSED</span>
-          <span id="hud-count" class="hud-count">0 / 1,500</span>
+          <span id="hud-count" class="hud-count">0/25,000</span>
+          <button
+            id="hud-pause-btn"
+            class="hud-icon-btn hud-pause-btn"
+            type="button"
+            title="Pause typing growth"
+            aria-label="Pause typing growth"
+          >
+            <svg viewBox="0 0 16 16" width="9" height="9" shape-rendering="crispEdges" aria-hidden="true">
+              <rect x="4" y="3" width="3" height="10" fill="currentColor" />
+              <rect x="9" y="3" width="3" height="10" fill="currentColor" />
+            </svg>
+          </button>
           <button
             id="hud-forest-btn"
-            class="hud-forest-btn"
+            class="hud-icon-btn hud-forest-btn"
             type="button"
             title="Open Forest Garden & Settings"
             aria-label="Open Forest Garden & Settings"
           >
-            <svg viewBox="0 0 16 16" width="12" height="12" shape-rendering="crispEdges" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="9" height="9" shape-rendering="crispEdges" aria-hidden="true">
               <rect x="7" y="10" width="2" height="4" fill="#a8764c" />
               <rect x="5" y="6" width="6" height="4" fill="#52b788" />
               <rect x="6" y="4" width="4" height="2" fill="#74c69d" />
@@ -48,6 +57,10 @@
           </button>
           <div id="hud-species-dots" class="hud-species-dots" role="group" aria-label="Harvest and plant species"></div>
         </div>
+      </div>
+
+      <div id="tree-stage" class="tree-stage">
+        <canvas id="tree-canvas" class="tree-canvas" aria-label="Growing pixel-art tree"></canvas>
       </div>
     </div>
 

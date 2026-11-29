@@ -207,6 +207,56 @@ function drawPotAndSoil(
     return;
   }
 
+  if (pot.style === 'sandMound') {
+    // Warm golden beach sand dune (x = 29..67, y = 91..105) with sandy Bayer dithering & coral/shell specks
+    const halfW = 19;
+    for (let x = cx - halfW; x <= cx + halfW; x++) {
+      const nx = (x - cx) / halfW;
+      const absNx = Math.abs(nx);
+      const topY = Math.round(91 + Math.pow(absNx, 1.65) * 10.5 + Math.sin(nx * 2.2) * 0.5);
+      const botY = absNx > 0.92 ? 104 : 105;
+      for (let y = topY; y <= botY; y++) {
+        const ny = (y - 91) / 14;
+        const bayer = BAYER_2X2[y & 1][x & 1];
+        const bayerOffset = (bayer - 1.5) * 0.08;
+        const grain = (hash2D(x, y, skeleton.seed) - 0.5) * 0.14;
+        const lit = 0.68 - nx * 0.28 - ny * 0.42 + bayerOffset + grain;
+        const shade =
+          y === topY && nx < 0.25
+            ? pot.rimHighlight
+            : pot.shades[clamp(Math.round(lit * 3), 0, 3)];
+        setPixel(buf, tags, x, y, shade, TAG_POT);
+      }
+    }
+    // Slightly darker moist sand bed around trunk base (y = 91..93)
+    const baseCx = Math.round(skeleton.baseX);
+    for (let y = 91; y <= 93; y++) {
+      const soilW = y === 91 ? 4 : y === 92 ? 6 : 5;
+      for (let x = baseCx - soilW; x <= baseCx + soilW; x++) {
+        if (x < cx - halfW + 2 || x > cx + halfW - 2) continue;
+        const sIdx = x < baseCx - 1 ? 2 : x > baseCx + 2 ? 0 : 1;
+        setPixel(buf, tags, x, y, pot.soil[sIdx], TAG_POT);
+      }
+    }
+    // Tiny beach coral & ivory shell specks on sand dune slopes
+    const detail = pot.detail;
+    if (detail) {
+      const specks: ReadonlyArray<readonly [number, number, number]> = [
+        [36, 101, 1],
+        [37, 101, 0],
+        [59, 102, 0],
+        [60, 102, 1],
+        [42, 103, 1],
+        [54, 99, 2],
+        [45, 97, 2],
+      ];
+      for (const [sx, sy, dIdx] of specks) {
+        setPixel(buf, tags, sx, sy, detail[dIdx % detail.length], TAG_POT);
+      }
+    }
+    return;
+  }
+
   // ceramicTray (bonsai: wide shallow cobalt tray x=24..72, y=95..105)
   // Soil mound inside tray (x = 30..66, y = 91..95)
   for (let y = 91; y <= 95; y++) {
@@ -354,7 +404,8 @@ function drawBranchSegment(
   pal: SpeciesPalette,
   seed: number,
   timeSec: number,
-  rustleAmount: number
+  rustleAmount: number,
+  isPalm = false
 ): void {
   if (progress < seg.revealAt) return;
 
@@ -400,6 +451,15 @@ function drawBranchSegment(
             bIdx = 1;
           } else {
             bIdx = 0;
+          }
+          // Subtle horizontal bark rings on palm trunk (py % 4 === 0)
+          if (isPalm && seg.isTrunk) {
+            const ringMod = ((py % 4) + 4) % 4;
+            if (ringMod === 0) {
+              bIdx = Math.max(0, bIdx - 1);
+            } else if (ringMod === 1 && normX < 0.15) {
+              bIdx = Math.min(3, bIdx + 1);
+            }
           }
           setPixel(buf, tags, px, py, pal.bark[bIdx], TAG_BARK);
         }
@@ -454,8 +514,22 @@ function drawFoliageCluster(
   const rx = Math.max(1.5, cluster.rx * grow);
   const ry = Math.max(1.5, cluster.ry * grow);
   const swayDx = computeSwayOffset(cluster.y, cluster.swayLayer, timeSec, rustleAmount, cluster.id);
-  const cx = cluster.x + swayDx;
-  const cy = cluster.y;
+
+  // Anchor hanging/radiating shapes to their attachment point so they grow seamlessly without detaching
+  let cx = cluster.x + swayDx;
+  let cy = cluster.y;
+  if (cluster.shape === 'willowDrape' || cluster.shape === 'wisteriaDrop') {
+    cy = cluster.y - cluster.ry + ry;
+  } else if (cluster.shape === 'palmFrond') {
+    const dir = cluster.dir ?? 0;
+    if (dir === 1) {
+      cx = cluster.x - cluster.rx + rx + swayDx;
+    } else if (dir === -1) {
+      cx = cluster.x + cluster.rx - rx + swayDx;
+    } else {
+      cy = cluster.y + cluster.ry - ry;
+    }
+  }
 
   const minX = Math.floor(cx - rx - 1);
   const maxX = Math.ceil(cx + rx + 1);
@@ -476,15 +550,107 @@ function drawFoliageCluster(
       const sector = Math.round((Math.atan2(ny, nx) + Math.PI) * 2.2);
       const edgeNoise = hash2D(sector, cluster.id, 17) * 0.13;
       let inside = false;
+      let shapeLitOverride: number | null = null;
 
       if (cluster.shape === 'puff') {
         inside = nx * nx + ny * ny <= 1.02 - edgeNoise;
       } else if (cluster.shape === 'cloudPad') {
-        // Sculpted bonsai horizontal pad: domed top, flat trimmed bottom
+        // Sculpted bonsai / savanna horizontal pad: domed top, flat trimmed bottom
         if (ny <= 0.05) {
           inside = nx * nx + ny * ny <= 1.02 - edgeNoise * 0.6;
         } else if (ny <= 0.48 - edgeNoise * 0.25) {
           inside = Math.abs(nx) <= 0.96 - ny * 0.2;
+        }
+      } else if (cluster.shape === 'willowDrape') {
+        // Rounded upper cap tapering gently into vertical weeping curtains with softly toothed strand bottoms
+        if (ny <= -0.35) {
+          const capNy = (ny + 0.35) / 0.65;
+          inside = nx * nx + capNy * capNy <= 1.02 - edgeNoise * 0.4;
+        } else if (ny <= 1.0) {
+          const tDown = (ny + 0.35) / 1.35;
+          const maxHalf = 1.0 - 0.30 * tDown;
+          const col = Math.round(lx);
+          const colSeed = hash2D(col, cluster.id, 31);
+          const strandTooth = ((Math.abs(col) + cluster.id) & 1) === 0 ? 0.32 : 0.08;
+          const centerDrop = 1 - Math.abs(nx) * 0.42;
+          const bottomLimit = (0.58 + strandTooth + (colSeed - 0.5) * 0.14) * centerDrop;
+          if (Math.abs(nx) <= maxHalf && ny <= bottomLimit) {
+            inside = true;
+          }
+        }
+      } else if (cluster.shape === 'wisteriaDrop') {
+        // Lush hanging teardrop/inverted-cone raceme, deeper violet at top, luminous pale lilac at dangling tip
+        if (ny <= -0.45) {
+          const capNy = (ny + 0.45) / 0.55;
+          inside = nx * nx + capNy * capNy <= 1.02;
+        } else if (ny <= 0.98) {
+          const tDown = (ny + 0.45) / 1.43;
+          const bump = Math.sin(tDown * Math.PI * 3.5 + cluster.id) * 0.11;
+          const maxHalf = Math.max(0.18, (1 - Math.pow(tDown, 1.12)) * 0.98 + bump * (1 - tDown * 0.55));
+          if (Math.abs(lx) <= Math.max(0.65, maxHalf * rx)) {
+            inside = true;
+          }
+        }
+      } else if (cluster.shape === 'palmFrond') {
+        // Graceful sweeping arched palm frond blade radiating from crown hub attachment
+        const dir = cluster.dir ?? 0;
+        if (dir === 0) {
+          // Upright central crown palm fountain anchored at bottom center
+          if (Math.abs(nx) <= 0.96) {
+            const col = Math.round(lx);
+            const tipTooth = ((Math.abs(col) + cluster.id) & 1) === 0 ? -0.10 : 0.08;
+            const topY = -0.90 + 0.52 * nx * nx + tipTooth;
+            const botY = 0.96 - 0.48 * Math.abs(nx);
+            if (ny >= topY && ny <= botY) {
+              inside = true;
+              const ridge = ((Math.abs(col) + cluster.id) & 1) === 0 ? 0.08 : -0.06;
+              shapeLitOverride = 0.56 - ny * 0.36 - Math.abs(nx) * 0.12 + ridge;
+            }
+          }
+        } else {
+          // Directional arching left (-1) or right (+1) frond: u=0 at hub, u=1 at outer tip
+          const u = (dir === 1 ? nx + 1 : 1 - nx) * 0.5;
+          if (u >= 0 && u <= 1) {
+            const tilt = cluster.tilt ?? 0;
+            let spineY: number;
+            if (tilt === -1) {
+              spineY = -0.25 - 0.72 * u + 1.82 * u * u;
+            } else if (tilt === 1) {
+              spineY = 0.82 - 2.40 * u + 1.35 * u * u;
+            } else {
+              spineY = 0.45 - 2.35 * u + 2.15 * u * u;
+            }
+            const col = Math.round(lx);
+            const leaflet = ((Math.abs(col) + cluster.id) & 1) === 0 ? 0.22 : 0.05;
+            const above = (0.20 + 0.12 * Math.sin(u * Math.PI)) * (1 - 0.50 * u * u);
+            const below =
+              (0.26 + leaflet) * Math.sin(Math.min(1, u * 0.92 + 0.16) * Math.PI * 0.85) +
+              0.16 * (1 - u);
+            const spinePx = spineY * ry;
+            const abovePx = Math.max(0.95, above * ry);
+            const belowPx = Math.max(0.95, below * ry);
+            if (ly >= spinePx - abovePx && ly <= spinePx + belowPx) {
+              inside = true;
+              const relY = (ly - spinePx) / Math.max(1.2, abovePx + belowPx);
+              const stripe = ((Math.abs(col) + cluster.id) & 1) === 0 ? 0.06 : -0.06;
+              shapeLitOverride = 0.58 - relY * 0.72 - u * 0.12 + stripe;
+            }
+          }
+        }
+      } else if (cluster.shape === 'fanLeaf') {
+        // Crisp scalloped golden ginkgo fan / bilobed wedge with narrow stem base and sunlit upper-left ridges
+        if (ny <= 0.92 && ny >= -1.0) {
+          const tUp = (1 - ny) * 0.5;
+          const maxHalf = 0.24 + 0.80 * Math.pow(clamp(tUp, 0, 1), 0.72);
+          const notch = 0.24 * Math.exp(-nx * nx * 14);
+          const scallop = Math.sin(nx * Math.PI * 3.0) * 0.07;
+          const topLimit = -0.96 + 0.34 * nx * nx + notch + scallop;
+          if (ny >= topLimit && Math.abs(nx) <= maxHalf) {
+            inside = true;
+            const fanAngle = Math.atan2(nx, 1.15 - ny);
+            const ridge = Math.sin(fanAngle * 14 + cluster.id) * 0.10;
+            shapeLitOverride = 0.56 - nx * 0.36 - ny * 0.46 + ridge;
+          }
         }
       } else {
         // 'pineBough': conical spruce wedge with serrated needle bottom
@@ -502,13 +668,31 @@ function drawFoliageCluster(
 
       const bayer = BAYER_2X2[Math.abs(Math.round(ly)) & 1][Math.abs(Math.round(lx)) & 1];
       const bayerOffset = (bayer - 1.5) * 0.09;
-      const lit =
-        0.52 -
-        nx * 0.34 -
-        ny * 0.44 +
-        cluster.toneBias +
-        heightBonus +
-        bayerOffset;
+      let lit: number;
+      if (cluster.shape === 'wisteriaDrop') {
+        // Deeper violet at top (ny < 0), glowing luminous pale lilac at dangling bottom tip (ny -> +1)
+        lit = 0.44 - nx * 0.20 + ny * 0.48 + cluster.toneBias + bayerOffset;
+      } else if (cluster.shape === 'willowDrape') {
+        const strandShade = ((Math.abs(Math.round(lx)) + cluster.id) & 1) === 0 ? 0.06 : -0.06;
+        lit =
+          0.54 -
+          nx * 0.28 -
+          ny * 0.32 +
+          strandShade +
+          cluster.toneBias +
+          heightBonus +
+          bayerOffset;
+      } else if (shapeLitOverride !== null) {
+        lit = shapeLitOverride + cluster.toneBias + heightBonus + bayerOffset;
+      } else {
+        lit =
+          0.52 -
+          nx * 0.34 -
+          ny * 0.44 +
+          cluster.toneBias +
+          heightBonus +
+          bayerOffset;
+      }
       const shadeIdx = clamp(Math.round(lit * 3.1), 0, 3);
       setPixel(buf, tags, px, py, pal.foliage[shadeIdx], TAG_FOLIAGE);
     }
@@ -581,6 +765,39 @@ function drawAccent(
       setPixel(buf, tags, x + 1, y, pal.accents[(accent.colorIndex + 1) % 2], TAG_ACCENT);
       break;
     }
+    case 'dewdrop': {
+      setPixel(buf, tags, x, y, pal.accents[0], TAG_ACCENT);
+      if (accent.size >= 2) {
+        setPixel(buf, tags, x, y + 1, pal.accents[2], TAG_ACCENT);
+        setPixel(buf, tags, x, y - 1, pal.secondaryAccents[0], TAG_ACCENT);
+      } else {
+        setPixel(buf, tags, x, y - 1, pal.accents[1], TAG_ACCENT);
+      }
+      break;
+    }
+    case 'coconut': {
+      setPixel(buf, tags, x, y, pal.accents[1], TAG_ACCENT);
+      setPixel(buf, tags, x + 1, y, pal.accents[0], TAG_ACCENT);
+      setPixel(buf, tags, x, y + 1, pal.accents[0], TAG_ACCENT);
+      setPixel(buf, tags, x + 1, y + 1, pal.secondaryAccents[0], TAG_ACCENT);
+      break;
+    }
+    case 'ginkgoFan': {
+      const col = pal.accents[accent.colorIndex % pal.accents.length];
+      setPixel(buf, tags, x, y, col, TAG_ACCENT);
+      if (accent.size >= 2) {
+        setPixel(buf, tags, x + 1, y, pal.accents[1], TAG_ACCENT);
+        setPixel(buf, tags, x, y - 1, pal.accents[2], TAG_ACCENT);
+      }
+      break;
+    }
+    case 'baobabFlower': {
+      setPixel(buf, tags, x, y, pal.accents[2], TAG_ACCENT);
+      setPixel(buf, tags, x - 1, y, pal.accents[0], TAG_ACCENT);
+      setPixel(buf, tags, x + 1, y, pal.accents[0], TAG_ACCENT);
+      setPixel(buf, tags, x, y + 1, pal.secondaryAccents[0], TAG_ACCENT);
+      break;
+    }
   }
 }
 
@@ -641,16 +858,44 @@ function applyOutlinePass(
 }
 
 /**
+ * Reusable scratch buffers for zero-allocation per-frame rendering.
+ */
+export interface RenderScratch {
+  buffer: Uint8ClampedArray;
+  tags: Uint8Array;
+}
+
+/**
+ * Allocates a reusable RenderScratch pair for 96 x 112 rendering.
+ */
+export function createRenderScratch(): RenderScratch {
+  return {
+    buffer: new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4),
+    tags: new Uint8Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT),
+  };
+}
+
+/**
  * Pure Node-safe pixel-buffer renderer on a 96 x 112 RGBA grid.
  */
 export function renderTreeToBuffer(
   skeleton: TreeSkeleton,
   progress: number,
   timeSec: number,
-  rustleAmount = 0
+  rustleAmount = 0,
+  scratch?: RenderScratch
 ): Uint8ClampedArray {
-  const buf = new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4);
-  const tags = new Uint8Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+  let buf: Uint8ClampedArray;
+  let tags: Uint8Array;
+  if (scratch) {
+    scratch.buffer.fill(0);
+    scratch.tags.fill(0);
+    buf = scratch.buffer;
+    tags = scratch.tags;
+  } else {
+    buf = new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4);
+    tags = new Uint8Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+  }
   const pal = PALETTES[skeleton.species];
   const p = clamp(progress, 0, 1);
 
@@ -664,14 +909,15 @@ export function renderTreeToBuffer(
     drawSprout(buf, tags, skeleton, pal, p, timeSec, rustleAmount);
   } else {
     // Trunk & primary/secondary branches
+    const isPalm = skeleton.species === 'palm';
     for (const seg of skeleton.trunkSegments) {
-      drawBranchSegment(buf, tags, seg, p, pal, skeleton.seed, timeSec, rustleAmount);
+      drawBranchSegment(buf, tags, seg, p, pal, skeleton.seed, timeSec, rustleAmount, isPalm);
     }
     for (const flare of skeleton.rootFlares) {
       drawRootFlare(buf, tags, flare, p, pal);
     }
     for (const br of skeleton.branches) {
-      drawBranchSegment(buf, tags, br, p, pal, skeleton.seed, timeSec, rustleAmount);
+      drawBranchSegment(buf, tags, br, p, pal, skeleton.seed, timeSec, rustleAmount, isPalm);
     }
     // Foliage clusters (back-to-front)
     for (const cluster of skeleton.foliageClusters) {

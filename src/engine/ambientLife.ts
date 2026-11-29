@@ -120,8 +120,16 @@ export class AmbientLifeSystem {
     }));
   }
 
-  private getPerchWorld(perch: PerchPoint, timeSec: number): { x: number; y: number } {
-    const swayDx = computeSwayOffset(perch.y, 2, timeSec, 0, perch.x);
+  isMovingFast(): boolean {
+    return this.bird.state === 'flyingIn' || this.bird.state === 'flyingOut';
+  }
+
+  private getPerchWorld(
+    perch: PerchPoint,
+    timeSec: number,
+    rustleAmount = 0
+  ): { x: number; y: number } {
+    const swayDx = computeSwayOffset(perch.y, 2, timeSec, rustleAmount, perch.x);
     return { x: perch.x + swayDx, y: perch.y };
   }
 
@@ -130,7 +138,8 @@ export class AmbientLifeSystem {
     skeleton: TreeSkeleton,
     progress: number,
     timeSec: number,
-    localHour = new Date().getHours()
+    localHour = new Date().getHours(),
+    rustleAmount = 0
   ): void {
     const dt = Math.max(0, Math.min(0.1, dtSec));
     this.showFireflies = progress >= 0.32 && (localHour >= 19 || localHour < 5);
@@ -167,13 +176,13 @@ export class AmbientLifeSystem {
     }
 
     const perch = skeleton.perches[this.bird.perchIndex % skeleton.perches.length];
-    const target = this.getPerchWorld(perch, timeSec);
+    const target = this.getPerchWorld(perch, timeSec, rustleAmount);
 
     if (this.bird.state === 'away') {
       if (this.bird.timer >= this.bird.duration) {
         this.bird.perchIndex = this.rng.intRange(0, skeleton.perches.length - 1);
         const chosen = skeleton.perches[this.bird.perchIndex];
-        const chosenWorld = this.getPerchWorld(chosen, timeSec);
+        const chosenWorld = this.getPerchWorld(chosen, timeSec, rustleAmount);
         const fromLeft = chosenWorld.x >= 48 ? false : true;
         this.bird.startX = fromLeft ? -5 : VIRTUAL_WIDTH + 4;
         this.bird.startY = Math.max(8, chosenWorld.y - 10);

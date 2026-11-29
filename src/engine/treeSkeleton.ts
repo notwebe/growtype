@@ -25,7 +25,14 @@ export interface RootFlare {
   revealAt: number;
 }
 
-export type ClusterShape = 'puff' | 'pineBough' | 'cloudPad';
+export type ClusterShape =
+  | 'puff'
+  | 'pineBough'
+  | 'cloudPad'
+  | 'willowDrape'
+  | 'palmFrond'
+  | 'wisteriaDrop'
+  | 'fanLeaf';
 
 export interface FoliageCluster {
   id: number;
@@ -43,6 +50,10 @@ export interface FoliageCluster {
   depth: number;
   /** Shifts lighting/palette bias in [-0.35, 0.35]. */
   toneBias: number;
+  /** Optional horizontal direction hint for asymmetric shapes such as palmFrond (-1 left, 0 top crown, 1 right). */
+  dir?: -1 | 0 | 1;
+  /** Optional vertical arch tilt for palmFrond (-1 drooping, 0 sweeping, 1 rising). */
+  tilt?: -1 | 0 | 1;
 }
 
 export type AccentKind =
@@ -51,7 +62,11 @@ export type AccentKind =
   | 'snow'
   | 'pinecone'
   | 'mapleLeaf'
-  | 'bonsaiBloom';
+  | 'bonsaiBloom'
+  | 'dewdrop'
+  | 'coconut'
+  | 'ginkgoFan'
+  | 'baobabFlower';
 
 export interface TreeAccent {
   id: number;
@@ -110,8 +125,15 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function clampCluster(c: FoliageCluster): FoliageCluster {
-  const rx = clamp(c.rx, 2, 13);
-  const ry = clamp(c.ry, 2, 10);
+  const maxRx = c.shape === 'palmFrond' ? 18 : 13;
+  const maxRy =
+    c.shape === 'willowDrape' || c.shape === 'wisteriaDrop'
+      ? 16
+      : c.shape === 'palmFrond'
+        ? 12
+        : 10;
+  const rx = clamp(c.rx, 2, maxRx);
+  const ry = clamp(c.ry, 2, maxRy);
   const x = clamp(c.x, MIN_TREE_X + rx, MAX_TREE_X - rx);
   const y = clamp(c.y, MIN_TREE_Y + ry, 88 - ry);
   return { ...c, x, y, rx, ry };
@@ -1076,6 +1098,629 @@ function buildBonsaiSkeleton(rng: Prng): TreeSkeleton {
   };
 }
 
+function buildWillowSkeleton(rng: Prng): TreeSkeleton {
+  const baseX = 48;
+  const soilY = 92;
+  const potBottomY = 105;
+  const lean = rng.range(-2.4, 2.4);
+  const forkX = baseX + lean;
+
+  // Synced trunk segments so sapling is never a bare stick above its tuft
+  const trunkSegments: BranchSegment[] = [
+    { x0: baseX, y0: soilY, x1: baseX + lean * 0.3, y1: 79, r0: 3.4, r1: 2.8, revealAt: 0.12, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: baseX + lean * 0.3, y0: 79, x1: baseX + lean * 0.7, y1: 63, r0: 2.8, r1: 2.2, revealAt: 0.21, growSpan: 0.05, swayLayer: 1, isTrunk: true },
+    { x0: baseX + lean * 0.7, y0: 63, x1: forkX, y1: 46, r0: 2.2, r1: 1.7, revealAt: 0.26, growSpan: 0.05, swayLayer: 1, isTrunk: true },
+  ];
+
+  const rootFlares: RootFlare[] = [
+    { x0: baseX - 1, y0: soilY - 3, x1: baseX - 6, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.60 },
+    { x0: baseX + 1, y0: soilY - 3, x1: baseX + 6, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.63 },
+    { x0: baseX, y0: soilY - 2, x1: baseX + rng.range(-2, 2), y1: soilY + 1, r0: 1.4, r1: 0.75, revealAt: 0.66 },
+  ];
+
+  const cTopX = forkX + rng.range(-2, 2);
+  // High arching umbrella willow limbs (outer tips extend alongside full canopy — no bare twigs at Young!)
+  const branches: BranchSegment[] = [
+    // Left sweeping umbrella arch
+    { x0: forkX - 1, y0: 47, x1: forkX - 12, y1: 36, r0: 1.7, r1: 1.3, revealAt: 0.31, growSpan: 0.07, swayLayer: 1 },
+    { x0: forkX - 12, y0: 36, x1: forkX - 22, y1: 35, r0: 1.3, r1: 0.95, revealAt: 0.50, growSpan: 0.08, swayLayer: 2 },
+    { x0: forkX - 22, y0: 35, x1: forkX - 28, y1: 42, r0: 0.95, r1: 0.65, revealAt: 0.60, growSpan: 0.08, swayLayer: 2 },
+    // Right sweeping umbrella arch
+    { x0: forkX + 1, y0: 47, x1: forkX + 12, y1: 35, r0: 1.7, r1: 1.3, revealAt: 0.31, growSpan: 0.07, swayLayer: 1 },
+    { x0: forkX + 12, y0: 35, x1: forkX + 22, y1: 34, r0: 1.3, r1: 0.95, revealAt: 0.50, growSpan: 0.08, swayLayer: 2 },
+    { x0: forkX + 22, y0: 34, x1: forkX + 28, y1: 41, r0: 0.95, r1: 0.65, revealAt: 0.60, growSpan: 0.08, swayLayer: 2 },
+    // Upper-left crown arch
+    { x0: forkX, y0: 46, x1: forkX - 8, y1: 31, r0: 1.4, r1: 1.0, revealAt: 0.34, growSpan: 0.07, swayLayer: 1 },
+    { x0: forkX - 8, y0: 31, x1: forkX - 16, y1: 27, r0: 1.0, r1: 0.7, revealAt: 0.54, growSpan: 0.08, swayLayer: 2 },
+    // Upper-right crown arch
+    { x0: forkX, y0: 46, x1: forkX + 8, y1: 30, r0: 1.4, r1: 1.0, revealAt: 0.35, growSpan: 0.07, swayLayer: 1 },
+    { x0: forkX + 8, y0: 30, x1: forkX + 16, y1: 26, r0: 1.0, r1: 0.7, revealAt: 0.55, growSpan: 0.08, swayLayer: 2 },
+    // Central crown spire
+    { x0: forkX, y0: 46, x1: forkX, y1: 30, r0: 1.3, r1: 0.9, revealAt: 0.38, growSpan: 0.08, swayLayer: 1 },
+    { x0: forkX, y0: 30, x1: cTopX, y1: 23, r0: 0.9, r1: 0.65, revealAt: 0.52, growSpan: 0.08, swayLayer: 2 },
+  ];
+
+  let cid = 1;
+  const rawClusters: FoliageCluster[] = [
+    // Temporary sapling tufts crowning growing stem (shed cleanly as umbrella canopy forms)
+    { id: cid++, x: baseX + lean * 0.25, y: 80, rx: 4.2, ry: 3.2, shape: 'puff', revealAt: 0.12, growSpan: 0.06, shedAt: 0.32, swayLayer: 1, depth: 2, toneBias: 0.08 },
+    { id: cid++, x: baseX + lean * 0.7, y: 63, rx: 4.5, ry: 3.4, shape: 'puff', revealAt: 0.25, growSpan: 0.06, shedAt: 0.38, swayLayer: 1, depth: 2, toneBias: 0.05 },
+
+    // Young rounded umbrella crown cushions
+    { id: cid++, x: forkX, y: 42, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.31, growSpan: 0.08, swayLayer: 1, depth: 2, toneBias: -0.1 },
+    { id: cid++, x: forkX - 11, y: 36, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.36, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: -0.05 },
+    { id: cid++, x: forkX + 11, y: 35, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.37, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.02 },
+    { id: cid++, x: forkX - 7, y: 29, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.41, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.1 },
+    { id: cid++, x: forkX + 7, y: 28, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.43, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.12 },
+    { id: cid++, x: forkX, y: 25, rx: 9, ry: 5.5, shape: 'puff', revealAt: 0.50, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.2 },
+
+    // Young inner hanging willow drapes (topY = y - ry anchored right on arching limbs!)
+    { id: cid++, x: forkX - 12, y: 50, rx: 5.5, ry: 14, shape: 'willowDrape', revealAt: 0.38, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: -0.05 },
+    { id: cid++, x: forkX + 12, y: 49, rx: 5.5, ry: 14, shape: 'willowDrape', revealAt: 0.40, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: 0.0 },
+    { id: cid++, x: forkX - 4, y: 54, rx: 5.5, ry: 14, shape: 'willowDrape', revealAt: 0.46, growSpan: 0.09, swayLayer: 2, depth: 2, toneBias: -0.14 },
+    { id: cid++, x: forkX + 4, y: 55, rx: 5.5, ry: 14, shape: 'willowDrape', revealAt: 0.52, growSpan: 0.09, swayLayer: 2, depth: 2, toneBias: -0.12 },
+
+    // Full umbrella dome puffs + long cascading jade willow curtains
+    { id: cid++, x: forkX - 20, y: 34, rx: 8.5, ry: 5, shape: 'puff', revealAt: 0.62, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.02 },
+    { id: cid++, x: forkX + 20, y: 33, rx: 8.5, ry: 5, shape: 'puff', revealAt: 0.64, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.08 },
+    { id: cid++, x: forkX - 15, y: 26, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.68, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.16 },
+    { id: cid++, x: forkX + 15, y: 25, rx: 7.5, ry: 5, shape: 'puff', revealAt: 0.70, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.18 },
+    { id: cid++, x: forkX - 21, y: 52, rx: 6, ry: 16, shape: 'willowDrape', revealAt: 0.62, growSpan: 0.09, swayLayer: 2, depth: 4, toneBias: -0.02 },
+    { id: cid++, x: forkX + 21, y: 51, rx: 6, ry: 16, shape: 'willowDrape', revealAt: 0.66, growSpan: 0.09, swayLayer: 2, depth: 4, toneBias: 0.04 },
+    { id: cid++, x: forkX - 15, y: 58, rx: 5.5, ry: 16, shape: 'willowDrape', revealAt: 0.74, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.08 },
+    { id: cid++, x: forkX + 15, y: 57, rx: 5.5, ry: 16, shape: 'willowDrape', revealAt: 0.78, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.1 },
+    { id: cid++, x: forkX, y: 22, rx: 9, ry: 5, shape: 'puff', revealAt: 0.80, growSpan: 0.08, swayLayer: 2, depth: 6, toneBias: 0.24 },
+
+    // Ancient outer long weeping curtains & sunlit crown cap
+    { id: cid++, x: forkX - 27, y: 58, rx: 5.5, ry: 16, shape: 'willowDrape', revealAt: 0.90, growSpan: 0.05, swayLayer: 2, depth: 5, toneBias: 0.08 },
+    { id: cid++, x: forkX + 27, y: 57, rx: 5.5, ry: 16, shape: 'willowDrape', revealAt: 0.92, growSpan: 0.05, swayLayer: 2, depth: 5, toneBias: 0.12 },
+    { id: cid++, x: cTopX, y: 19, rx: 6.5, ry: 4, shape: 'puff', revealAt: 0.94, growSpan: 0.05, swayLayer: 2, depth: 7, toneBias: 0.28 },
+  ];
+
+  const foliageClusters = rawClusters
+    .map((c) =>
+      clampCluster({
+        ...c,
+        x: c.x + rng.range(-0.8, 0.8),
+        y: c.y + (c.shape === 'willowDrape' ? 0 : rng.range(-0.6, 0.6)),
+      })
+    )
+    .sort((a, b) => a.depth - b.depth);
+
+  // Misty dewdrops glistening strictly inside hanging willow drapes
+  let aid = 1;
+  const drapes = foliageClusters.filter((c) => c.shape === 'willowDrape');
+  const accents: TreeAccent[] = [];
+  for (let i = 0; i < Math.min(8, drapes.length); i++) {
+    const d = drapes[i];
+    const minRev = Math.min(0.97, Math.max(0.72, d.revealAt + d.growSpan + 0.01));
+    accents.push({
+      id: aid++,
+      kind: 'dewdrop',
+      x: clamp(Math.round(d.x + rng.range(-d.rx * 0.35, d.rx * 0.35)), 12, 84),
+      y: clamp(Math.round(d.y + d.ry * 0.28 + rng.range(-2, 1)), 42, 74),
+      size: i % 2 === 0 ? 2 : 1,
+      revealAt: i < 2 ? minRev : Math.min(0.97, Math.max(minRev, 0.90 + (i - 2) * 0.012)),
+      swayLayer: 2,
+      colorIndex: i % 3,
+    });
+  }
+
+  const perches: PerchPoint[] = [
+    { x: Math.round(clamp(cTopX, 20, 76)), y: 16, facing: -1, revealAt: 0.88 },
+    { x: Math.round(clamp(forkX + 18, 20, 76)), y: 28, facing: -1, revealAt: 0.72 },
+    { x: Math.round(clamp(forkX - 18, 20, 76)), y: 29, facing: 1, revealAt: 0.74 },
+  ];
+
+  return {
+    species: 'willow',
+    seed: rng.intRange(1, 0x7fffffff),
+    baseX,
+    soilY,
+    potBottomY,
+    potStyle: 'stoneMound',
+    potBounds: { xMin: 31, xMax: 65, yMin: 91, yMax: 105 },
+    sprout: { curveDir: rng.chance(0.5) ? -1 : 1, maxHeight: 14, leafSpread: 4 },
+    trunkSegments,
+    branches,
+    rootFlares,
+    foliageClusters,
+    accents,
+    perches,
+    canopyBounds: computeCanopyBounds(foliageClusters, baseX, 44),
+  };
+}
+
+function buildPalmSkeleton(rng: Prng): TreeSkeleton {
+  const dir: -1 | 1 = rng.chance(0.5) ? 1 : -1;
+  const baseX = 48 - dir * 3;
+  const soilY = 92;
+  const potBottomY = 105;
+  const arcExtra = rng.range(-1.2, 1.2);
+
+  const p0: readonly [number, number] = [baseX, soilY];
+  const p1: readonly [number, number] = [baseX + dir * (4.5 + arcExtra * 0.3), 79];
+  const p2: readonly [number, number] = [baseX + dir * (9.5 + arcExtra * 0.6), 65];
+  const p3: readonly [number, number] = [baseX + dir * (10.0 + arcExtra * 0.7), 51];
+  const p4: readonly [number, number] = [baseX + dir * (7.5 + arcExtra * 0.5), 40];
+  const hubX = clamp(baseX + dir * 4.5 + arcExtra * 0.4, 42, 54);
+  const hubY = 33;
+
+  // Gracefully sweeping curved single ringed palm trunk (no woody side branches!)
+  const trunkSegments: BranchSegment[] = [
+    { x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], r0: 3.3, r1: 2.9, revealAt: 0.12, growSpan: 0.04, swayLayer: 0, isTrunk: true },
+    { x0: p1[0], y0: p1[1], x1: p2[0], y1: p2[1], r0: 2.9, r1: 2.5, revealAt: 0.16, growSpan: 0.04, swayLayer: 0, isTrunk: true },
+    { x0: p2[0], y0: p2[1], x1: p3[0], y1: p3[1], r0: 2.5, r1: 2.2, revealAt: 0.21, growSpan: 0.04, swayLayer: 1, isTrunk: true },
+    { x0: p3[0], y0: p3[1], x1: p4[0], y1: p4[1], r0: 2.2, r1: 1.9, revealAt: 0.25, growSpan: 0.04, swayLayer: 1, isTrunk: true },
+    { x0: p4[0], y0: p4[1], x1: hubX, y1: hubY, r0: 1.9, r1: 1.65, revealAt: 0.29, growSpan: 0.03, swayLayer: 2, isTrunk: true },
+  ];
+
+  const branches: BranchSegment[] = [];
+
+  const rootFlares: RootFlare[] = [
+    { x0: baseX - 1, y0: soilY - 3, x1: baseX - 5, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.62 },
+    { x0: baseX + 1, y0: soilY - 3, x1: baseX + 5, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.66 },
+  ];
+
+  let cid = 1;
+  const rawClusters: FoliageCluster[] = [
+    // Temporary sapling palm crowns tracking the rising stem cleanly (no bare pole!)
+    { id: cid++, x: p1[0] - dir * 0.5, y: 78, rx: 4.5, ry: 4, shape: 'palmFrond', dir: 0, revealAt: 0.12, growSpan: 0.05, shedAt: 0.21, swayLayer: 1, depth: 2, toneBias: 0.08 },
+    { id: cid++, x: p2[0], y: 63, rx: 6, ry: 4.5, shape: 'palmFrond', dir: 0, revealAt: 0.18, growSpan: 0.05, shedAt: 0.32, swayLayer: 1, depth: 2, toneBias: 0.08 },
+
+    // Young radiating palm fronds (hub reached at p=0.32!)
+    { id: cid++, x: hubX, y: hubY - 5, rx: 6.5, ry: 6.5, shape: 'palmFrond', dir: 0, revealAt: 0.32, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.18 },
+    { id: cid++, x: hubX - 12, y: hubY - 2, rx: 14, ry: 6.5, shape: 'palmFrond', dir: -1, tilt: 0, revealAt: 0.36, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: 0.06 },
+    { id: cid++, x: hubX + 12, y: hubY - 2, rx: 14, ry: 6.5, shape: 'palmFrond', dir: 1, tilt: 0, revealAt: 0.42, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: 0.10 },
+
+    // Full iconic sweeping 6-frond tropical rosette (distinct arching fronds with crisp air gaps!)
+    { id: cid++, x: hubX - 14, y: hubY + 4, rx: 16, ry: 8.5, shape: 'palmFrond', dir: -1, tilt: -1, revealAt: 0.62, growSpan: 0.09, swayLayer: 2, depth: 2, toneBias: -0.06 },
+    { id: cid++, x: hubX + 14, y: hubY + 4, rx: 16, ry: 8.5, shape: 'palmFrond', dir: 1, tilt: -1, revealAt: 0.66, growSpan: 0.09, swayLayer: 2, depth: 2, toneBias: -0.02 },
+    { id: cid++, x: hubX - 12, y: hubY - 7, rx: 14, ry: 8, shape: 'palmFrond', dir: -1, tilt: 1, revealAt: 0.72, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.16 },
+    { id: cid++, x: hubX + 12, y: hubY - 7, rx: 14, ry: 8, shape: 'palmFrond', dir: 1, tilt: 1, revealAt: 0.76, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.20 },
+
+    // Ancient wide dramatic sweeping outer fronds & sunlit crown shoot
+    { id: cid++, x: hubX - 16, y: hubY + 7, rx: 18, ry: 9.5, shape: 'palmFrond', dir: -1, tilt: -1, revealAt: 0.90, growSpan: 0.05, swayLayer: 2, depth: 1, toneBias: -0.1 },
+    { id: cid++, x: hubX + 16, y: hubY + 7, rx: 18, ry: 9.5, shape: 'palmFrond', dir: 1, tilt: -1, revealAt: 0.92, growSpan: 0.05, swayLayer: 2, depth: 1, toneBias: -0.05 },
+    { id: cid++, x: hubX, y: hubY - 8.5, rx: 7.5, ry: 9.5, shape: 'palmFrond', dir: 0, revealAt: 0.94, growSpan: 0.05, swayLayer: 2, depth: 6, toneBias: 0.26 },
+  ];
+
+  const foliageClusters = rawClusters.map(clampCluster).sort((a, b) => a.depth - b.depth);
+
+  // Clustered brown coconuts nestled directly beneath the palm frond hub
+  let aid = 1;
+  const coconutOffsets: ReadonlyArray<readonly [number, number, number]> = [
+    [-2, 2, 0.70],
+    [1, 2, 0.76],
+    [-1, 4, 0.90],
+    [2, 3, 0.94],
+  ];
+  const accents: TreeAccent[] = coconutOffsets.map(([dx, dy, rev], i) => ({
+    id: aid++,
+    kind: 'coconut',
+    x: clamp(Math.round(hubX + dx), 16, 80),
+    y: clamp(Math.round(hubY + dy), 26, 46),
+    size: 2,
+    revealAt: rev,
+    swayLayer: 2,
+    colorIndex: i % 2,
+  }));
+
+  const perches: PerchPoint[] = [
+    { x: Math.round(clamp(hubX, 24, 72)), y: 17, facing: dir, revealAt: 0.88 },
+    { x: Math.round(clamp(hubX + 16, 20, 76)), y: 25, facing: -1, revealAt: 0.72 },
+    { x: Math.round(clamp(hubX - 16, 20, 76)), y: 25, facing: 1, revealAt: 0.74 },
+  ];
+
+  return {
+    species: 'palm',
+    seed: rng.intRange(1, 0x7fffffff),
+    baseX,
+    soilY,
+    potBottomY,
+    potStyle: 'sandMound',
+    potBounds: { xMin: 29, xMax: 67, yMin: 91, yMax: 105 },
+    sprout: { curveDir: dir, maxHeight: 14, leafSpread: 4 },
+    trunkSegments,
+    branches,
+    rootFlares,
+    foliageClusters,
+    accents,
+    perches,
+    canopyBounds: computeCanopyBounds(foliageClusters, hubX, hubY),
+  };
+}
+
+function buildWisteriaSkeleton(rng: Prng): TreeSkeleton {
+  const dir: -1 | 1 = rng.chance(0.5) ? 1 : -1;
+  const baseX = 48 - dir * 5;
+  const soilY = 93;
+  const potBottomY = 105;
+
+  const p0: readonly [number, number] = [baseX, soilY];
+  const p1: readonly [number, number] = [baseX + dir * 5, 81];
+  const p2: readonly [number, number] = [baseX + dir * 9, 67];
+  const p3: readonly [number, number] = [baseX + dir * 5, 53];
+  const topX = baseX + dir * 2;
+  const topY = 41;
+
+  // Gnarled twisted dark wisteria trunk (synced so sapling stays crowned!)
+  const trunkSegments: BranchSegment[] = [
+    { x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], r0: 3.3, r1: 2.8, revealAt: 0.12, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: p1[0], y0: p1[1], x1: p2[0], y1: p2[1], r0: 2.8, r1: 2.3, revealAt: 0.18, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: p2[0], y0: p2[1], x1: p3[0], y1: p3[1], r0: 2.3, r1: 1.9, revealAt: 0.23, growSpan: 0.05, swayLayer: 1, isTrunk: true },
+    { x0: p3[0], y0: p3[1], x1: topX, y1: topY, r0: 1.9, r1: 1.5, revealAt: 0.28, growSpan: 0.04, swayLayer: 1, isTrunk: true },
+  ];
+
+  const rootFlares: RootFlare[] = [
+    { x0: baseX - 1, y0: soilY - 3, x1: baseX - 6, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.58 },
+    { x0: baseX + 1, y0: soilY - 3, x1: baseX + 6, y1: soilY + 1, r0: 1.7, r1: 0.85, revealAt: 0.62 },
+    { x0: baseX + dir * 2, y0: soilY - 2, x1: baseX + dir * 7, y1: soilY + 1, r0: 1.4, r1: 0.7, revealAt: 0.66 },
+  ];
+
+  // Horizontal pergola-like wisteria limbs (outermost tips extend alongside full canopy — no bare Young twigs!)
+  const branches: BranchSegment[] = [
+    // Main sweeping pergola arm
+    { x0: topX, y0: topY, x1: 48 + dir * 11, y1: 36, r0: 1.5, r1: 1.15, revealAt: 0.32, growSpan: 0.06, swayLayer: 1 },
+    { x0: 48 + dir * 11, y0: 36, x1: 48 + dir * 22, y1: 37, r0: 1.15, r1: 0.85, revealAt: 0.52, growSpan: 0.07, swayLayer: 2 },
+    { x0: 48 + dir * 22, y0: 37, x1: 48 + dir * 29, y1: 40, r0: 0.85, r1: 0.65, revealAt: 0.62, growSpan: 0.08, swayLayer: 2 },
+    // Counter-arching pergola arm
+    { x0: p3[0], y0: 51, x1: 48 - dir * 11, y1: 42, r0: 1.4, r1: 1.1, revealAt: 0.30, growSpan: 0.06, swayLayer: 1 },
+    { x0: 48 - dir * 11, y0: 42, x1: 48 - dir * 21, y1: 40, r0: 1.1, r1: 0.85, revealAt: 0.52, growSpan: 0.07, swayLayer: 2 },
+    { x0: 48 - dir * 21, y0: 40, x1: 48 - dir * 28, y1: 43, r0: 0.85, r1: 0.65, revealAt: 0.62, growSpan: 0.08, swayLayer: 2 },
+    // Upper pergola roof arch
+    { x0: topX, y0: topY, x1: 48 - dir * 4, y1: 30, r0: 1.25, r1: 0.9, revealAt: 0.36, growSpan: 0.06, swayLayer: 1 },
+    { x0: 48 - dir * 4, y0: 30, x1: 48 + dir * 9, y1: 28, r0: 0.9, r1: 0.65, revealAt: 0.42, growSpan: 0.06, swayLayer: 2 },
+  ];
+
+  let cid = 1;
+  const rawClusters: FoliageCluster[] = [
+    // Temporary sapling tufts crowning the rising gnarled shoot
+    { id: cid++, x: p1[0] - dir * 0.8, y: 81, rx: 4, ry: 3, shape: 'puff', revealAt: 0.12, growSpan: 0.05, shedAt: 0.32, swayLayer: 1, depth: 2, toneBias: 0.08 },
+    { id: cid++, x: p2[0], y: 67, rx: 4.5, ry: 3.2, shape: 'puff', revealAt: 0.22, growSpan: 0.05, shedAt: 0.36, swayLayer: 1, depth: 2, toneBias: 0.06 },
+
+    // Upper pergola crown cushions
+    { id: cid++, x: topX, y: 38, rx: 7.5, ry: 4.5, shape: 'puff', revealAt: 0.32, growSpan: 0.08, swayLayer: 1, depth: 2, toneBias: -0.08 },
+    { id: cid++, x: 48 - dir * 10, y: 40, rx: 7.5, ry: 4.5, shape: 'puff', revealAt: 0.36, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: -0.02 },
+    { id: cid++, x: 48 + dir * 10, y: 34, rx: 8, ry: 4.5, shape: 'puff', revealAt: 0.38, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.05 },
+    { id: cid++, x: 48 - dir * 4, y: 29, rx: 8.5, ry: 4.8, shape: 'puff', revealAt: 0.44, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.14 },
+    { id: cid++, x: 48 + dir * 9, y: 27, rx: 8.5, ry: 4.8, shape: 'puff', revealAt: 0.50, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.18 },
+
+    // Young inner cascading wisteria flower racemes (topY = y - ry anchored directly on pergola limbs!)
+    { id: cid++, x: 48 + dir * 10, y: 49, rx: 4.2, ry: 13, shape: 'wisteriaDrop', revealAt: 0.41, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: 0.06 },
+    { id: cid++, x: 48 - dir * 10, y: 53, rx: 4.2, ry: 12, shape: 'wisteriaDrop', revealAt: 0.44, growSpan: 0.09, swayLayer: 2, depth: 3, toneBias: 0.04 },
+    { id: cid++, x: topX, y: 50, rx: 4.0, ry: 11, shape: 'wisteriaDrop', revealAt: 0.50, growSpan: 0.09, swayLayer: 2, depth: 2, toneBias: -0.02 },
+
+    // Full pergola floral roof + dreamy curtain of hanging lilac racemes
+    { id: cid++, x: 48 + dir * 21, y: 36, rx: 7.5, ry: 4.5, shape: 'puff', revealAt: 0.62, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.08 },
+    { id: cid++, x: 48 - dir * 20, y: 39, rx: 7.5, ry: 4.5, shape: 'puff', revealAt: 0.64, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.04 },
+    { id: cid++, x: 48 + dir * 21, y: 52, rx: 4.5, ry: 15, shape: 'wisteriaDrop', revealAt: 0.62, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.1 },
+    { id: cid++, x: 48 - dir * 20, y: 54, rx: 4.5, ry: 14, shape: 'wisteriaDrop', revealAt: 0.66, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.08 },
+    { id: cid++, x: 48 + dir * 4, y: 50, rx: 4.2, ry: 14, shape: 'wisteriaDrop', revealAt: 0.72, growSpan: 0.09, swayLayer: 2, depth: 4, toneBias: 0.08 },
+    { id: cid++, x: 48 - dir * 4, y: 46, rx: 4.0, ry: 12, shape: 'wisteriaDrop', revealAt: 0.76, growSpan: 0.09, swayLayer: 2, depth: 5, toneBias: 0.12 },
+    { id: cid++, x: 48 + dir * 15, y: 50, rx: 4.5, ry: 14, shape: 'wisteriaDrop', revealAt: 0.80, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.12 },
+    { id: cid++, x: 48 - dir * 15, y: 53, rx: 4.2, ry: 13, shape: 'wisteriaDrop', revealAt: 0.83, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.1 },
+
+    // Ancient outer chandelier racemes & luminous floral crown
+    { id: cid++, x: 48 + dir * 28, y: 54, rx: 4.2, ry: 14, shape: 'wisteriaDrop', revealAt: 0.90, growSpan: 0.05, swayLayer: 2, depth: 6, toneBias: 0.16 },
+    { id: cid++, x: 48 - dir * 27, y: 55, rx: 4.2, ry: 13, shape: 'wisteriaDrop', revealAt: 0.92, growSpan: 0.05, swayLayer: 2, depth: 6, toneBias: 0.14 },
+    { id: cid++, x: 48 + dir * 2, y: 22, rx: 7.5, ry: 4.2, shape: 'puff', revealAt: 0.94, growSpan: 0.05, swayLayer: 2, depth: 7, toneBias: 0.24 },
+  ];
+
+  const foliageClusters = rawClusters
+    .map((c) =>
+      clampCluster({
+        ...c,
+        x: c.x + rng.range(-0.7, 0.7),
+        y: c.y + (c.shape === 'wisteriaDrop' ? 0 : rng.range(-0.5, 0.5)),
+      })
+    )
+    .sort((a, b) => a.depth - b.depth);
+
+  // Luminous pale-white & lavender blossoms sparkling inside cushions & racemes
+  let aid = 1;
+  const matureClusters = foliageClusters.filter((c) => c.shedAt === undefined && c.revealAt >= 0.36);
+  const accents: TreeAccent[] = [];
+  for (let i = 0; i < 10; i++) {
+    const cluster = matureClusters[(i * 2) % matureClusters.length];
+    const minRev = Math.min(0.97, Math.max(0.70, cluster.revealAt + cluster.growSpan + 0.01));
+    accents.push({
+      id: aid++,
+      kind: 'blossom',
+      x: clamp(Math.round(cluster.x + rng.range(-cluster.rx * 0.4, cluster.rx * 0.4)), 12, 84),
+      y: clamp(Math.round(cluster.y + rng.range(-cluster.ry * 0.35, cluster.ry * 0.35)), 20, 64),
+      size: i % 3 === 0 ? 2 : 1,
+      revealAt: i < 3 ? minRev : Math.min(0.97, Math.max(minRev, 0.90 + ((i - 3) * 0.07) / 7)),
+      swayLayer: cluster.swayLayer,
+      colorIndex: i % 3,
+    });
+  }
+
+  const zenStone = {
+    x: clamp(48 + dir * 13, 30, 66),
+    y: 94,
+    rx: 3.5,
+    ry: 2,
+  };
+
+  const perches: PerchPoint[] = [
+    { x: Math.round(clamp(48 + dir * 2, 22, 74)), y: 18, facing: (dir === 1 ? -1 : 1) as -1 | 1, revealAt: 0.88 },
+    { x: Math.round(clamp(48 + dir * 21, 18, 78)), y: 31, facing: (dir === 1 ? -1 : 1) as -1 | 1, revealAt: 0.72 },
+    { x: Math.round(clamp(48 - dir * 19, 18, 78)), y: 34, facing: dir, revealAt: 0.74 },
+  ];
+
+  return {
+    species: 'wisteria',
+    seed: rng.intRange(1, 0x7fffffff),
+    baseX,
+    soilY,
+    potBottomY,
+    potStyle: 'ceramicTray',
+    potBounds: { xMin: 24, xMax: 72, yMin: 95, yMax: 105 },
+    zenStone,
+    sprout: { curveDir: dir, maxHeight: 13, leafSpread: 4 },
+    trunkSegments,
+    branches,
+    rootFlares,
+    foliageClusters,
+    accents,
+    perches,
+    canopyBounds: computeCanopyBounds(foliageClusters, 48, 42),
+  };
+}
+
+function buildGinkgoSkeleton(rng: Prng): TreeSkeleton {
+  const baseX = 48;
+  const soilY = 92;
+  const potBottomY = 105;
+  const lean = rng.range(-1.4, 1.4);
+  const tx = (y: number): number => baseX + lean * ((92 - y) / 68);
+
+  // Synced upright slender ginkgo trunk: each upper trunk segment rises right as its pagoda tier blooms!
+  const trunkSegments: BranchSegment[] = [
+    { x0: tx(92), y0: 92, x1: tx(78), y1: 78, r0: 2.9, r1: 2.4, revealAt: 0.12, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: tx(78), y0: 78, x1: tx(64), y1: 64, r0: 2.4, r1: 2.0, revealAt: 0.21, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: tx(64), y0: 64, x1: tx(50), y1: 50, r0: 2.0, r1: 1.6, revealAt: 0.28, growSpan: 0.05, swayLayer: 1, isTrunk: true },
+    { x0: tx(50), y0: 50, x1: tx(36), y1: 36, r0: 1.6, r1: 1.25, revealAt: 0.44, growSpan: 0.06, swayLayer: 1, isTrunk: true },
+    { x0: tx(36), y0: 36, x1: tx(23), y1: 23, r0: 1.25, r1: 0.85, revealAt: 0.62, growSpan: 0.08, swayLayer: 2, isTrunk: true },
+  ];
+
+  const rootFlares: RootFlare[] = [
+    { x0: baseX - 1, y0: soilY - 3, x1: baseX - 5, y1: soilY + 1, r0: 1.6, r1: 0.8, revealAt: 0.62 },
+    { x0: baseX + 1, y0: soilY - 3, x1: baseX + 5, y1: soilY + 1, r0: 1.6, r1: 0.8, revealAt: 0.66 },
+  ];
+
+  // Crisp upward-swept V-limbs (30°-45°) arranged in ascending pagoda tiers (no bare flagpole tips!)
+  const branches: BranchSegment[] = [
+    // Tier 1 (lower broad V-arms from y=64)
+    { x0: tx(64), y0: 64, x1: tx(64) - 11, y1: 56, r0: 1.5, r1: 1.15, revealAt: 0.27, growSpan: 0.07, swayLayer: 1 },
+    { x0: tx(64) - 11, y0: 56, x1: tx(64) - 23, y1: 47, r0: 1.15, r1: 0.75, revealAt: 0.52, growSpan: 0.08, swayLayer: 2 },
+    { x0: tx(64), y0: 64, x1: tx(64) + 11, y1: 56, r0: 1.5, r1: 1.15, revealAt: 0.27, growSpan: 0.07, swayLayer: 1 },
+    { x0: tx(64) + 11, y0: 56, x1: tx(64) + 23, y1: 47, r0: 1.15, r1: 0.75, revealAt: 0.52, growSpan: 0.08, swayLayer: 2 },
+    // Tier 2 (mid V-arms from y=50)
+    { x0: tx(50), y0: 50, x1: tx(50) - 9, y1: 42, r0: 1.35, r1: 1.0, revealAt: 0.34, growSpan: 0.07, swayLayer: 1 },
+    { x0: tx(50) - 9, y0: 42, x1: tx(50) - 18, y1: 35, r0: 1.0, r1: 0.7, revealAt: 0.56, growSpan: 0.08, swayLayer: 2 },
+    { x0: tx(50), y0: 50, x1: tx(50) + 9, y1: 42, r0: 1.35, r1: 1.0, revealAt: 0.34, growSpan: 0.07, swayLayer: 1 },
+    { x0: tx(50) + 9, y0: 42, x1: tx(50) + 18, y1: 35, r0: 1.0, r1: 0.7, revealAt: 0.56, growSpan: 0.08, swayLayer: 2 },
+    // Tier 3 (upper pagoda V-arms from y=36)
+    { x0: tx(36), y0: 36, x1: tx(36) - 7, y1: 30, r0: 1.1, r1: 0.8, revealAt: 0.52, growSpan: 0.07, swayLayer: 2 },
+    { x0: tx(36) - 7, y0: 30, x1: tx(36) - 13, y1: 25, r0: 0.8, r1: 0.6, revealAt: 0.66, growSpan: 0.08, swayLayer: 2 },
+    { x0: tx(36), y0: 36, x1: tx(36) + 7, y1: 30, r0: 1.1, r1: 0.8, revealAt: 0.52, growSpan: 0.07, swayLayer: 2 },
+    { x0: tx(36) + 7, y0: 30, x1: tx(36) + 13, y1: 25, r0: 0.8, r1: 0.6, revealAt: 0.66, growSpan: 0.08, swayLayer: 2 },
+  ];
+
+  let cid = 1;
+  const rawClusters: FoliageCluster[] = [
+    // Temporary sapling golden fan tufts crowning the rising slender stem
+    { id: cid++, x: tx(80), y: 79, rx: 4.5, ry: 3.8, shape: 'fanLeaf', revealAt: 0.12, growSpan: 0.05, shedAt: 0.32, swayLayer: 1, depth: 2, toneBias: 0.06 },
+    { id: cid++, x: tx(64), y: 63, rx: 5, ry: 4, shape: 'fanLeaf', revealAt: 0.25, growSpan: 0.05, shedAt: 0.38, swayLayer: 1, depth: 2, toneBias: 0.08 },
+
+    // Young inner Tier 1 & Tier 2 golden fan clusters (crowning trunk cleanly!)
+    { id: cid++, x: tx(64) - 10, y: 54, rx: 8, ry: 5.8, shape: 'fanLeaf', revealAt: 0.32, growSpan: 0.08, swayLayer: 1, depth: 2, toneBias: -0.08 },
+    { id: cid++, x: tx(64) + 10, y: 54, rx: 8, ry: 5.8, shape: 'fanLeaf', revealAt: 0.34, growSpan: 0.08, swayLayer: 1, depth: 2, toneBias: 0.0 },
+    { id: cid++, x: tx(50), y: 49, rx: 8.5, ry: 6, shape: 'fanLeaf', revealAt: 0.33, growSpan: 0.08, swayLayer: 1, depth: 3, toneBias: 0.04 },
+    { id: cid++, x: tx(50) - 9, y: 41, rx: 8, ry: 5.8, shape: 'fanLeaf', revealAt: 0.40, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.08 },
+    { id: cid++, x: tx(50) + 9, y: 41, rx: 8, ry: 5.8, shape: 'fanLeaf', revealAt: 0.42, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.12 },
+    { id: cid++, x: tx(36), y: 35, rx: 8.5, ry: 6, shape: 'fanLeaf', revealAt: 0.49, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.16 },
+
+    // Full rich ascending golden pagoda tiers
+    { id: cid++, x: tx(64) - 20, y: 47, rx: 8.5, ry: 6, shape: 'fanLeaf', revealAt: 0.62, growSpan: 0.08, swayLayer: 2, depth: 2, toneBias: -0.06 },
+    { id: cid++, x: tx(64) + 20, y: 47, rx: 8.5, ry: 6, shape: 'fanLeaf', revealAt: 0.64, growSpan: 0.08, swayLayer: 2, depth: 2, toneBias: 0.04 },
+    { id: cid++, x: tx(50) - 16, y: 35, rx: 8.5, ry: 5.8, shape: 'fanLeaf', revealAt: 0.68, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.08 },
+    { id: cid++, x: tx(50) + 16, y: 35, rx: 8.5, ry: 5.8, shape: 'fanLeaf', revealAt: 0.70, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.14 },
+    { id: cid++, x: tx(36) - 11, y: 27, rx: 8, ry: 5.5, shape: 'fanLeaf', revealAt: 0.74, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.18 },
+    { id: cid++, x: tx(36) + 11, y: 27, rx: 8, ry: 5.5, shape: 'fanLeaf', revealAt: 0.77, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.22 },
+    { id: cid++, x: tx(24), y: 24, rx: 8.5, ry: 5.8, shape: 'fanLeaf', revealAt: 0.72, growSpan: 0.08, swayLayer: 2, depth: 6, toneBias: 0.24 },
+
+    // Ancient radiant outer golden pagoda wings & sunlit crown fan
+    { id: cid++, x: tx(64) - 25, y: 46, rx: 6.5, ry: 4.8, shape: 'fanLeaf', revealAt: 0.90, growSpan: 0.05, swayLayer: 2, depth: 3, toneBias: 0.12 },
+    { id: cid++, x: tx(64) + 25, y: 46, rx: 6.5, ry: 4.8, shape: 'fanLeaf', revealAt: 0.91, growSpan: 0.05, swayLayer: 2, depth: 3, toneBias: 0.16 },
+    { id: cid++, x: tx(50) - 21, y: 33, rx: 6, ry: 4.5, shape: 'fanLeaf', revealAt: 0.92, growSpan: 0.05, swayLayer: 2, depth: 4, toneBias: 0.2 },
+    { id: cid++, x: tx(50) + 21, y: 33, rx: 6, ry: 4.5, shape: 'fanLeaf', revealAt: 0.93, growSpan: 0.05, swayLayer: 2, depth: 4, toneBias: 0.22 },
+    { id: cid++, x: tx(19), y: 19, rx: 7, ry: 4.8, shape: 'fanLeaf', revealAt: 0.94, growSpan: 0.05, swayLayer: 2, depth: 7, toneBias: 0.3 },
+  ];
+
+  const foliageClusters = rawClusters
+    .map((c) =>
+      clampCluster({
+        ...c,
+        x: c.x + rng.range(-0.9, 0.9),
+        y: c.y + rng.range(-0.6, 0.6),
+      })
+    )
+    .sort((a, b) => a.depth - b.depth);
+
+  // Sunlit pale-cream ginkgo fan highlights inside golden fan clusters
+  let aid = 1;
+  const matureFans = foliageClusters.filter((c) => c.shedAt === undefined && c.revealAt >= 0.40);
+  const accents: TreeAccent[] = [];
+  for (let i = 0; i < 10; i++) {
+    const fan = matureFans[(i * 2) % matureFans.length];
+    const minRev = Math.min(0.97, Math.max(0.72, fan.revealAt + fan.growSpan + 0.01));
+    accents.push({
+      id: aid++,
+      kind: 'ginkgoFan',
+      x: clamp(Math.round(fan.x + rng.range(-fan.rx * 0.4, fan.rx * 0.4)), 14, 82),
+      y: clamp(Math.round(fan.y + rng.range(-fan.ry * 0.35, fan.ry * 0.25)), 18, 56),
+      size: i % 2 === 0 ? 2 : 1,
+      revealAt: i < 3 ? minRev : Math.min(0.97, Math.max(minRev, 0.90 + ((i - 3) * 0.07) / 7)),
+      swayLayer: fan.swayLayer,
+      colorIndex: i % 3,
+    });
+  }
+
+  const perches: PerchPoint[] = [
+    { x: Math.round(clamp(tx(18), 22, 74)), y: 16, facing: -1, revealAt: 0.88 },
+    { x: Math.round(clamp(tx(50) + 19, 20, 76)), y: 30, facing: -1, revealAt: 0.72 },
+    { x: Math.round(clamp(tx(64) - 22, 18, 78)), y: 42, facing: 1, revealAt: 0.70 },
+  ];
+
+  return {
+    species: 'ginkgo',
+    seed: rng.intRange(1, 0x7fffffff),
+    baseX,
+    soilY,
+    potBottomY,
+    potStyle: 'slatePot',
+    potBounds: { xMin: 37, xMax: 59, yMin: 91, yMax: 105 },
+    sprout: { curveDir: rng.chance(0.5) ? -1 : 1, maxHeight: 14, leafSpread: 4 },
+    trunkSegments,
+    branches,
+    rootFlares,
+    foliageClusters,
+    accents,
+    perches,
+    canopyBounds: computeCanopyBounds(foliageClusters, baseX, 38),
+  };
+}
+
+function buildBaobabSkeleton(rng: Prng): TreeSkeleton {
+  const baseX = 48;
+  const soilY = 92;
+  const potBottomY = 105;
+  const lean = rng.range(-1.2, 1.2);
+  const neckX = baseX + lean;
+
+  // Iconic wide swollen bottle-shaped trunk (massive r=6.2..7.5 swollen belly narrowing to stout crown neck!)
+  const trunkSegments: BranchSegment[] = [
+    { x0: baseX, y0: soilY, x1: baseX + lean * 0.2, y1: 81, r0: 6.2, r1: 7.4, revealAt: 0.12, growSpan: 0.05, swayLayer: 0, isTrunk: true },
+    { x0: baseX + lean * 0.2, y0: 81, x1: baseX + lean * 0.5, y1: 68, r0: 7.4, r1: 6.8, revealAt: 0.21, growSpan: 0.04, swayLayer: 0, isTrunk: true },
+    { x0: baseX + lean * 0.5, y0: 68, x1: baseX + lean * 0.8, y1: 58, r0: 6.8, r1: 5.3, revealAt: 0.25, growSpan: 0.04, swayLayer: 0, isTrunk: true },
+    { x0: baseX + lean * 0.8, y0: 58, x1: neckX, y1: 48, r0: 5.3, r1: 3.7, revealAt: 0.28, growSpan: 0.04, swayLayer: 1, isTrunk: true },
+  ];
+
+  // Broad savanna buttress roots gripping the terracotta pot
+  const rootFlares: RootFlare[] = [
+    { x0: baseX - 4, y0: soilY - 4, x1: baseX - 9, y1: soilY + 1, r0: 2.3, r1: 1.0, revealAt: 0.56 },
+    { x0: baseX + 4, y0: soilY - 4, x1: baseX + 9, y1: soilY + 1, r0: 2.3, r1: 1.0, revealAt: 0.60 },
+    { x0: baseX, y0: soilY - 3, x1: baseX + rng.range(-2, 2), y1: soilY + 1, r0: 1.9, r1: 0.9, revealAt: 0.64 },
+  ];
+
+  const cMidX = neckX + rng.range(-2, 2);
+  const cTopX = neckX + rng.range(-3, 3);
+  // Wide horizontal flat-topped savanna limbs flaring sharply from the bottle neck
+  const branches: BranchSegment[] = [
+    // Left main horizontal savanna limb (outer tip extends alongside full canopy!)
+    { x0: neckX - 2, y0: 49, x1: neckX - 13, y1: 42, r0: 2.2, r1: 1.5, revealAt: 0.32, growSpan: 0.07, swayLayer: 1 },
+    { x0: neckX - 13, y0: 42, x1: neckX - 24, y1: 39, r0: 1.5, r1: 1.0, revealAt: 0.50, growSpan: 0.08, swayLayer: 2 },
+    { x0: neckX - 24, y0: 39, x1: neckX - 31, y1: 37, r0: 1.0, r1: 0.7, revealAt: 0.60, growSpan: 0.08, swayLayer: 2 },
+    // Right main horizontal savanna limb
+    { x0: neckX + 2, y0: 49, x1: neckX + 13, y1: 42, r0: 2.2, r1: 1.5, revealAt: 0.32, growSpan: 0.07, swayLayer: 1 },
+    { x0: neckX + 13, y0: 42, x1: neckX + 24, y1: 39, r0: 1.5, r1: 1.0, revealAt: 0.50, growSpan: 0.08, swayLayer: 2 },
+    { x0: neckX + 24, y0: 39, x1: neckX + 31, y1: 37, r0: 1.0, r1: 0.7, revealAt: 0.60, growSpan: 0.08, swayLayer: 2 },
+    // Upper-left flaring savanna fork
+    { x0: neckX - 1, y0: 48, x1: neckX - 10, y1: 37, r0: 1.7, r1: 1.15, revealAt: 0.35, growSpan: 0.08, swayLayer: 1 },
+    { x0: neckX - 10, y0: 37, x1: neckX - 18, y1: 33, r0: 1.15, r1: 0.8, revealAt: 0.54, growSpan: 0.08, swayLayer: 2 },
+    // Upper-right flaring savanna fork
+    { x0: neckX + 1, y0: 48, x1: neckX + 10, y1: 37, r0: 1.7, r1: 1.15, revealAt: 0.36, growSpan: 0.08, swayLayer: 1 },
+    { x0: neckX + 10, y0: 37, x1: neckX + 18, y1: 33, r0: 1.15, r1: 0.8, revealAt: 0.55, growSpan: 0.08, swayLayer: 2 },
+    // Central flat-top crown limb
+    { x0: neckX, y0: 48, x1: cMidX, y1: 36, r0: 1.6, r1: 1.0, revealAt: 0.38, growSpan: 0.08, swayLayer: 1 },
+    { x0: cMidX, y0: 36, x1: cTopX, y1: 30, r0: 1.0, r1: 0.7, revealAt: 0.54, growSpan: 0.08, swayLayer: 2 },
+  ];
+
+  let cid = 1;
+  const rawClusters: FoliageCluster[] = [
+    // Temporary sapling pads crowning the stout bottle shoot
+    { id: cid++, x: baseX + lean * 0.2, y: 79, rx: 5.5, ry: 3.2, shape: 'cloudPad', revealAt: 0.12, growSpan: 0.05, shedAt: 0.32, swayLayer: 1, depth: 2, toneBias: 0.05 },
+    { id: cid++, x: baseX + lean * 0.5, y: 66, rx: 6, ry: 3.4, shape: 'cloudPad', revealAt: 0.24, growSpan: 0.05, shedAt: 0.36, swayLayer: 1, depth: 2, toneBias: 0.08 },
+
+    // Young inner flat-topped savanna cushions (neck pad anchored snugly on trunk top y=48!)
+    { id: cid++, x: neckX, y: 45, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.32, growSpan: 0.08, swayLayer: 1, depth: 2, toneBias: -0.1 },
+    { id: cid++, x: neckX - 12, y: 40, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.37, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: -0.05 },
+    { id: cid++, x: neckX + 12, y: 40, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.39, growSpan: 0.08, swayLayer: 2, depth: 3, toneBias: 0.02 },
+    { id: cid++, x: neckX - 9, y: 34, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.44, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.08 },
+    { id: cid++, x: neckX + 9, y: 34, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.48, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.12 },
+
+    // Full broad sculpted savanna flat-top umbrella
+    { id: cid++, x: neckX - 22, y: 37, rx: 10.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.62, growSpan: 0.08, swayLayer: 2, depth: 2, toneBias: -0.06 },
+    { id: cid++, x: neckX + 22, y: 37, rx: 10.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.65, growSpan: 0.08, swayLayer: 2, depth: 2, toneBias: 0.02 },
+    { id: cid++, x: neckX - 16, y: 31, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.70, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.1 },
+    { id: cid++, x: neckX + 16, y: 31, rx: 9.5, ry: 4.5, shape: 'cloudPad', revealAt: 0.73, growSpan: 0.08, swayLayer: 2, depth: 4, toneBias: 0.14 },
+    { id: cid++, x: cTopX, y: 28, rx: 11.5, ry: 4.8, shape: 'cloudPad', revealAt: 0.78, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.2 },
+    { id: cid++, x: neckX - 6, y: 29, rx: 8.5, ry: 4.2, shape: 'puff', revealAt: 0.82, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.18 },
+    { id: cid++, x: neckX + 7, y: 29, rx: 8.5, ry: 4.2, shape: 'puff', revealAt: 0.84, growSpan: 0.08, swayLayer: 2, depth: 5, toneBias: 0.22 },
+
+    // Ancient grand savanna horizontal wings & flat sunlit crown crest
+    { id: cid++, x: neckX - 28, y: 35, rx: 7.5, ry: 4, shape: 'cloudPad', revealAt: 0.90, growSpan: 0.05, swayLayer: 2, depth: 4, toneBias: 0.08 },
+    { id: cid++, x: neckX + 28, y: 35, rx: 7.5, ry: 4, shape: 'cloudPad', revealAt: 0.92, growSpan: 0.05, swayLayer: 2, depth: 4, toneBias: 0.12 },
+    { id: cid++, x: cTopX, y: 24, rx: 9, ry: 4, shape: 'cloudPad', revealAt: 0.94, growSpan: 0.05, swayLayer: 2, depth: 6, toneBias: 0.28 },
+  ];
+
+  const foliageClusters = rawClusters
+    .map((c) =>
+      clampCluster({
+        ...c,
+        x: c.x + rng.range(-0.8, 0.8),
+        y: c.y + rng.range(-0.5, 0.5),
+      })
+    )
+    .sort((a, b) => a.depth - b.depth);
+
+  // Pale cream night-blooming baobab flowers nestled along the olive cushions
+  let aid = 1;
+  const maturePads = foliageClusters.filter((c) => c.shedAt === undefined && c.revealAt >= 0.44);
+  const accents: TreeAccent[] = [];
+  for (let i = 0; i < 8; i++) {
+    const pad = maturePads[(i * 2) % maturePads.length];
+    const minRev = Math.min(0.97, Math.max(0.72, pad.revealAt + pad.growSpan + 0.01));
+    accents.push({
+      id: aid++,
+      kind: 'baobabFlower',
+      x: clamp(Math.round(pad.x + rng.range(-pad.rx * 0.45, pad.rx * 0.45)), 14, 82),
+      y: clamp(Math.round(pad.y + rng.range(-pad.ry * 0.25, pad.ry * 0.25)), 22, 44),
+      size: 2,
+      revealAt: i < 2 ? minRev : Math.min(0.97, Math.max(minRev, 0.90 + ((i - 2) * 0.07) / 6)),
+      swayLayer: pad.swayLayer,
+      colorIndex: i % 3,
+    });
+  }
+
+  const perches: PerchPoint[] = [
+    { x: Math.round(clamp(cTopX, 24, 72)), y: 21, facing: -1, revealAt: 0.88 },
+    { x: Math.round(clamp(neckX + 24, 20, 76)), y: 32, facing: -1, revealAt: 0.72 },
+    { x: Math.round(clamp(neckX - 24, 20, 76)), y: 32, facing: 1, revealAt: 0.74 },
+  ];
+
+  return {
+    species: 'baobab',
+    seed: rng.intRange(1, 0x7fffffff),
+    baseX,
+    soilY,
+    potBottomY,
+    potStyle: 'terracotta',
+    potBounds: { xMin: 37, xMax: 59, yMin: 91, yMax: 105 },
+    sprout: { curveDir: rng.chance(0.5) ? -1 : 1, maxHeight: 13, leafSpread: 4 },
+    trunkSegments,
+    branches,
+    rootFlares,
+    foliageClusters,
+    accents,
+    perches,
+    canopyBounds: computeCanopyBounds(foliageClusters, baseX, 34),
+  };
+}
+
 /**
  * Generates a deterministic procedural tree skeleton for the given species and seed.
  */
@@ -1098,6 +1743,21 @@ export function generateTreeSkeleton(species: SpeciesId, seed: number): TreeSkel
       break;
     case 'bonsai':
       skeleton = buildBonsaiSkeleton(rng);
+      break;
+    case 'willow':
+      skeleton = buildWillowSkeleton(rng);
+      break;
+    case 'palm':
+      skeleton = buildPalmSkeleton(rng);
+      break;
+    case 'wisteria':
+      skeleton = buildWisteriaSkeleton(rng);
+      break;
+    case 'ginkgo':
+      skeleton = buildGinkgoSkeleton(rng);
+      break;
+    case 'baobab':
+      skeleton = buildBaobabSkeleton(rng);
       break;
     default: {
       const exhaustive: never = species;

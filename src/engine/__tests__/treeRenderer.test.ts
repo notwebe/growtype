@@ -9,6 +9,7 @@ import {
 } from '../../shared/types';
 import {
   AmbientLifeSystem,
+  createRenderScratch,
   isPixelOpaque,
   PALETTES,
   ParticleSystem,
@@ -17,6 +18,7 @@ import {
   TreeScene,
   generateTreeSkeleton,
 } from '../index';
+import { computeSwayOffset } from '../treeRenderer';
 
 function countOpaquePixels(buffer: Uint8ClampedArray): number {
   let count = 0;
@@ -26,10 +28,14 @@ function countOpaquePixels(buffer: Uint8ClampedArray): number {
   return count;
 }
 
+const componentVisited = new Uint8Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+const componentQueue = new Int32Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+
 function countConnectedComponents(buffer: Uint8ClampedArray): number {
-  const visited = new Uint8Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+  componentVisited.fill(0);
+  const visited = componentVisited;
   let components = 0;
-  const queue = new Int32Array(VIRTUAL_WIDTH * VIRTUAL_HEIGHT);
+  const queue = componentQueue;
 
   for (let y = 0; y < VIRTUAL_HEIGHT; y++) {
     for (let x = 0; x < VIRTUAL_WIDTH; x++) {
@@ -127,7 +133,8 @@ describe('renderTreeToBuffer & isPixelOpaque', () => {
     expect(a).toEqual(b);
   });
 
-  it('grows monotonically across all 6 stages for all 5 species without clipping edges', () => {
+  it('grows monotonically across all 6 stages for all 10 species without clipping edges', () => {
+    const sweepScratch = createRenderScratch();
     const stageSampleProgress: Record<(typeof STAGE_ORDER)[number], number> = {
       seed: STAGE_THRESHOLDS.seed,
       sprout: STAGE_THRESHOLDS.sprout,
@@ -172,7 +179,7 @@ describe('renderTreeToBuffer & isPixelOpaque', () => {
         // Sweep p = 0.00..1.00 in 0.01 steps to ensure 1 connected silhouette with zero floating parts
         for (let step = 0; step <= 100; step++) {
           const p = step / 100;
-          const buf = renderTreeToBuffer(sk, p, 0, 0);
+          const buf = renderTreeToBuffer(sk, p, 0, 0, sweepScratch);
           expect(
             countConnectedComponents(buf),
             `${species} seed=${seed} p=${p.toFixed(2)} detached component`
@@ -180,7 +187,7 @@ describe('renderTreeToBuffer & isPixelOpaque', () => {
         }
       }
     }
-  });
+  }, 25000);
 
   it('marks pot base opaque and (2, 2) sky corner transparent', () => {
     for (const species of SPECIES_ORDER) {
@@ -250,6 +257,217 @@ describe('renderTreeToBuffer & isPixelOpaque', () => {
     scene.setScale(4);
     expect(canvas.style.width).toBe(`${VIRTUAL_WIDTH * 4}px`);
     expect(scene.isOpaqueAtCssPoint(48 * 4, 99 * 4)).toBe(true);
+
+    const topAncient = scene.getOpaqueTopVirtualY();
+    scene.setTree({ ...tree, keystrokes: 0 });
+    const topSeed = scene.getOpaqueTopVirtualY();
+    expect(topAncient).toBeGreaterThanOrEqual(0);
+    expect(topAncient).toBeLessThan(topSeed);
+    expect(topSeed).toBeLessThan(VIRTUAL_HEIGHT);
+
     scene.destroy();
+  });
+
+  it('produces byte-identical buffers when reusing RenderScratch across multiple calls', () => {
+    const scratch = createRenderScratch();
+    const cases: Array<[typeof SPECIES_ORDER[number], number, number, number, number]> = [
+      ['oak', 555, 1.0, 2.5, 1.2],
+      ['sakura', 99, 0.75, 1.1, 0.6],
+      ['pine', 42, 0.35, 0.4, 0],
+      ['maple', 2026, 0.08, 3.2, 0.9],
+      ['bonsai', 17, 0.01, 0.8, 1.4],
+      ['willow', 101, 0.95, 1.8, 0.7],
+      ['palm', 77, 0.88, 2.1, 0.5],
+      ['wisteria', 303, 0.92, 0.6, 1.0],
+      ['ginkgo', 404, 0.80, 1.4, 0.4],
+      ['baobab', 505, 1.0, 2.8, 0.8],
+    ];
+
+    for (const [species, seed, progress, timeSec, rustle] of cases) {
+      const sk = generateTreeSkeleton(species, seed);
+      const fresh = renderTreeToBuffer(sk, progress, timeSec, rustle);
+      const reused = renderTreeToBuffer(sk, progress, timeSec, rustle, scratch);
+
+      expect(reused).toBe(scratch.buffer);
+      expect(reused).toEqual(fresh);
+    }
+  });
+
+  it('tracks AmbientLifeSystem rustleAmount alignment and isMovingFast() state transitions', () => {
+    const sk = generateTreeSkeleton('oak', 555);
+    expect(sk.perches.length).toBeGreaterThan(0);
+    const pal = PALETTES.oak;
+
+    const calmBird = new AmbientLifeSystem(4099);
+    const rustledBird = new AmbientLifeSystem(4099);
+
+    expect(calmBird.isMovingFast()).toBe(false);
+
+    // Advance past away duration (2.4s) into flyingIn
+    let t = 0;
+    for (let i = 0; i < 25; i++) {
+      t += 0.1;
+      calmBird.update(0.1, sk, 1, t, 12, 0);
+      rustledBird.update(0.1, sk, 1, t, 12, 0);
+    }
+    expect(calmBird.isMovingFast()).toBe(true);
+
+    // Advance through flyingIn (1.6s) into perched
+    for (let i = 0; i < 18; i++) {
+      t += 0.1;
+      calmBird.update(0.1, sk, 1, t, 12, 0);
+      rustledBird.update(0.1, sk, 1, t, 12, 0);
+    }
+    expect(calmBird.isMovingFast()).toBe(false);
+
+    // Pick a time where rustle=1.5 produces a different sway offset than rustle=0 on a perch
+    let testTime = t;
+    const hasRustleShift = sk.perches.some(
+      (p) =>
+        computeSwayOffset(p.y, 2, testTime + 0.1, 1.5, p.x) !==
+        computeSwayOffset(p.y, 2, testTime + 0.1, 0, p.x)
+    );
+    if (!hasRustleShift) {
+      for (let step = 1; step <= 20; step++) {
+        const candidate = t + step * 0.05;
+        if (
+          sk.perches.some(
+            (p) =>
+              computeSwayOffset(p.y, 2, candidate, 1.5, p.x) !==
+              computeSwayOffset(p.y, 2, candidate, 0, p.x)
+          )
+        ) {
+          testTime = candidate;
+          break;
+        }
+      }
+    }
+
+    calmBird.update(0.05, sk, 1, testTime, 12, 0);
+    rustledBird.update(0.05, sk, 1, testTime, 12, 1.5);
+
+    const calmBuf = new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4);
+    const rustledBuf = new Uint8ClampedArray(VIRTUAL_WIDTH * VIRTUAL_HEIGHT * 4);
+    calmBird.render(calmBuf, sk, pal, 1, testTime);
+    rustledBird.render(rustledBuf, sk, pal, 1, testTime);
+    expect(rustledBuf).not.toEqual(calmBuf);
+
+    // Advance until flyingOut starts (max perched duration 11.5s)
+    let sawFlyingOut = false;
+    for (let i = 0; i < 130; i++) {
+      testTime += 0.1;
+      calmBird.update(0.1, sk, 1, testTime, 12, 0);
+      if (calmBird.isMovingFast()) {
+        sawFlyingOut = true;
+        break;
+      }
+    }
+    expect(sawFlyingOut).toBe(true);
+  });
+
+  it('caches ImageData/sky, paces adaptive FPS, and pauses on visibilitychange', () => {
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    const origDoc = (globalThis as { document?: unknown }).document;
+
+    const listeners = new Map<string, Set<() => void>>();
+    const mockDoc = {
+      hidden: false,
+      addEventListener(type: string, fn: () => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatch(type: string) {
+        for (const fn of listeners.get(type) ?? []) fn();
+      },
+    };
+
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = ((id: number) => {
+      rafCallbacks.delete(id);
+    }) as typeof cancelAnimationFrame;
+    (globalThis as { document?: unknown }).document = mockDoc;
+
+    try {
+      const { canvas, ctx } = createMockCanvas();
+      const createImageDataSpy = vi.spyOn(ctx, 'createImageData');
+      const putImageDataSpy = vi.spyOn(ctx, 'putImageData');
+
+      const scene = new TreeScene(canvas, { scale: 2, background: 'sky' });
+      const tree: TreeRecord = {
+        id: 'tree-opt',
+        species: 'oak',
+        seed: 555,
+        keystrokes: 1500,
+        targetKeystrokes: 1500,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      };
+      scene.setTree(tree);
+      expect(createImageDataSpy).toHaveBeenCalledTimes(1);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(1);
+
+      scene.start();
+      const runNextRaf = (nowMs: number) => {
+        const first = rafCallbacks.entries().next();
+        if (first.done) return;
+        const [id, cb] = first.value;
+        rafCallbacks.delete(id);
+        cb(nowMs);
+      };
+
+      // First tick renders immediately
+      runNextRaf(1000);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(2);
+
+      // Calm idle (< 82ms) should skip rendering
+      runNextRaf(1040);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(2);
+
+      // Calm idle (>= 82ms) should render
+      runNextRaf(1090);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(3);
+
+      // Keystroke renders immediately and switches to active pacing (>= 32ms)
+      scene.onKeystroke(1);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(4);
+      runNextRaf(1100);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(5);
+      runNextRaf(1120);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(5);
+      runNextRaf(1135);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(6);
+
+      // Visibility hidden cancels pending rAF
+      expect(rafCallbacks.size).toBe(1);
+      mockDoc.hidden = true;
+      mockDoc.dispatch('visibilitychange');
+      expect(rafCallbacks.size).toBe(0);
+
+      // Becoming visible again resumes rAF
+      mockDoc.hidden = false;
+      mockDoc.dispatch('visibilitychange');
+      expect(rafCallbacks.size).toBe(1);
+      runNextRaf(2000);
+      expect(putImageDataSpy).toHaveBeenCalledTimes(7);
+
+      // ImageData was created only once across all frames
+      expect(createImageDataSpy).toHaveBeenCalledTimes(1);
+
+      scene.destroy();
+      expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+      (globalThis as { document?: unknown }).document = origDoc;
+    }
   });
 });

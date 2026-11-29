@@ -6,16 +6,21 @@ A cozy Windows desktop widget where every keystroke you type across any app grow
 
 ## Features
 
-- **5 Procedural Pixel-Art Species**:
+- **10 Procedural Pixel-Art Species**:
   - **Emerald Oak** — sturdy dome canopy, golden acorns, and perched bluebird
   - **Sakura** — curved trunk, pastel pink blossoms, and drifting cherry petals
   - **Alpine Pine** — layered spruce boughs, snow-dusted tips, pinecones, and cardinal
   - **Autumn Maple** — fiery crimson and amber canopy with falling autumn leaves
   - **Zen Bonsai** — sculpted cloud pads on a cobalt ceramic tray
+  - **Weeping Willow** — cascading jade drapes, mossy river-stone base, glowing dewdrops, and kingfisher
+  - **Sunset Palm** — golden beach sand mound, curved ringed trunk, tropical fronds, and coconuts
+  - **Wisteria** — ivory-lavender ceramic tray, arching dark trunk, and hanging purple-to-lilac racemes
+  - **Golden Ginkgo** — slate pot, notched buttercup-gold fan leaves, and goldfinch
+  - **Ancient Baobab** — savanna ochre pot, iconic bottle trunk, wide umbrella crown, and cream blooms
 - **6 Continuous Growth Stages**: `Seed` → `Sprout` → `Sapling` → `Young Tree` → `Full Canopy` → `Blooming Ancient`.
-- **Ambient Life & Keystroke Feedback**: Every keystroke emits rising pixel sparkles and gently rustles the canopy; mature trees attract flapping pixel butterflies, a perched songbird, and evening fireflies.
-- **Transparent Floating Desktop Widget**: Frameless corner widget with integer pixel scaling (`2× / 3× / 4×`), draggable placement, smart pixel-accurate click-through on empty sky, hover progress HUD, milestone toasts, and a Windows System Tray menu (Always on Top, Ghost Mode, Pause, Launch on Startup).
-- **Forest Garden & Resilient Auto-Save**: Harvest mature trees into a persistent twilight pixel meadow, inspect daily/lifetime keystroke stats, adjust growth pace (`300` / `1,500` / `5,000` keys), and rely on continuous atomic saves (`500ms` debounce + `2000ms` max wait, `.bak` recovery, and flush on quit/sleep/shutdown).
+- **Ambient Life & Efficient Pixel Engine**: Every keystroke emits rising pixel sparkles and gently rustles the canopy; mature trees attract flapping pixel butterflies, a perched songbird, and evening fireflies—backed by pooled pixel buffers, adaptive idle FPS, and automatic hidden-window pause.
+- **Transparent Floating Desktop Widget**: Frameless corner widget (`2× / 3× / 4×`) with a compact top-anchored hover count pill (quick Pause/Resume, 10-species harvest dots, flush-bottom pot placement above the Windows taskbar clock), DPI-safe dragging, smart click-through on empty sky, milestone toasts, and a Windows System Tray menu (Growth Pace, Widget Size, Always on Top, Ghost Mode, Pause, Launch on Startup, Keystroke Hook Recovery).
+- **Forest Garden, Streaks & Backups**: Harvest mature trees into a persistent twilight pixel meadow, track daily typing streaks, choose your growth pace (`1.5k` / `5k` / `10k` / `25k` default), rely on continuous atomic auto-saves (`500ms` debounce + `2000ms` max wait, `.bak` recovery, and flush on quit/sleep/shutdown), and export/import JSON backups.
 
 ## Privacy-First Design
 

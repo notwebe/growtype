@@ -144,8 +144,13 @@ export class ParticleSystem {
     // Ambient drifting leaves/petals at Full Canopy and Ancient stages
     if (progress >= 0.62) {
       this.ambientTimer += dt;
-      const interval =
-        skeleton.species === 'sakura' || skeleton.species === 'maple' ? 1.15 : 2.2;
+      const isLivelyDrifter =
+        skeleton.species === 'sakura' ||
+        skeleton.species === 'maple' ||
+        skeleton.species === 'wisteria' ||
+        skeleton.species === 'ginkgo' ||
+        skeleton.species === 'willow';
+      const interval = isLivelyDrifter ? 1.15 : 2.2;
       if (this.ambientTimer >= interval) {
         this.ambientTimer = 0;
         if (this.particles.filter((p) => p.kind === 'leaf').length < 5) {

@@ -2,7 +2,7 @@ import type { SpeciesId } from '../shared/types';
 
 export type Rgba = readonly [number, number, number, number];
 
-export type PotStyle = 'terracotta' | 'stoneMound' | 'slatePot' | 'ceramicTray';
+export type PotStyle = 'terracotta' | 'stoneMound' | 'slatePot' | 'ceramicTray' | 'sandMound';
 
 export interface PotPalette {
   style: PotStyle;
@@ -473,6 +473,424 @@ export const PALETTES: Record<SpeciesId, SpeciesPalette> = {
       foliage: ['#15332b', '#235243', '#387d63', '#64ab85'],
       accent: '#ffb3c6',
       pot: '#3166b5',
+    },
+  },
+
+  willow: {
+    id: 'willow',
+    outline: OUTLINE_RGBA,
+    bark: [
+      hexToRgba('#2d2a28'),
+      hexToRgba('#4b4642'),
+      hexToRgba('#6c655d'),
+      hexToRgba('#8e867c'),
+    ],
+    foliage: [
+      hexToRgba('#1f4d3f'),
+      hexToRgba('#387d63'),
+      hexToRgba('#68b88a'),
+      hexToRgba('#a9e5a8'),
+    ],
+    sprout: [
+      hexToRgba('#2c6b54'),
+      hexToRgba('#56a67d'),
+      hexToRgba('#a9e5a8'),
+    ],
+    accents: [
+      hexToRgba('#d8faf8'), // pale misty dewdrop
+      hexToRgba('#9ce8e4'), // cool mist highlight
+      hexToRgba('#ffffff'), // crisp dew glint
+    ],
+    secondaryAccents: [
+      hexToRgba('#66bdb8'), // dewdrop shadow
+      hexToRgba('#b8f2e6'), // soft mist rim
+    ],
+    pot: {
+      style: 'stoneMound',
+      shades: [
+        hexToRgba('#3c474d'),
+        hexToRgba('#54646c'),
+        hexToRgba('#73858e'),
+        hexToRgba('#97aab3'),
+      ],
+      rimHighlight: hexToRgba('#b7cad3'),
+      soil: [
+        hexToRgba('#29332c'),
+        hexToRgba('#3c4a3f'),
+        hexToRgba('#536656'),
+      ],
+      seed: [
+        hexToRgba('#5a5043'),
+        hexToRgba('#96876f'),
+      ],
+      detail: [
+        hexToRgba('#285943'),
+        hexToRgba('#428562'),
+        hexToRgba('#74c28d'),
+      ],
+    },
+    particles: {
+      keystroke: [
+        hexToRgba('#a9e5a8'),
+        hexToRgba('#d8faf8'),
+        hexToRgba('#ffd166'),
+      ],
+      leaf: [
+        hexToRgba('#68b88a'),
+        hexToRgba('#a9e5a8'),
+        hexToRgba('#387d63'),
+      ],
+      shimmer: [
+        hexToRgba('#d8faf8'),
+        hexToRgba('#ffffff'),
+      ],
+    },
+    bird: {
+      body: hexToRgba('#00a896'),
+      wing: hexToRgba('#026c7c'),
+      belly: hexToRgba('#f4a261'),
+      beak: hexToRgba('#f77f00'),
+      crest: hexToRgba('#00b4d8'),
+    },
+    butterfly: [hexToRgba('#90e0ef'), hexToRgba('#e0fbfc')],
+    hex: {
+      outline: OUTLINE_HEX,
+      bark: ['#2d2a28', '#4b4642', '#6c655d', '#8e867c'],
+      foliage: ['#1f4d3f', '#387d63', '#68b88a', '#a9e5a8'],
+      accent: '#d8faf8',
+      pot: '#54646c',
+    },
+  },
+
+  palm: {
+    id: 'palm',
+    outline: OUTLINE_RGBA,
+    bark: [
+      hexToRgba('#543722'),
+      hexToRgba('#7c5434'),
+      hexToRgba('#a67449'),
+      hexToRgba('#cfa06e'),
+    ],
+    foliage: [
+      hexToRgba('#1c4f2a'),
+      hexToRgba('#2f7d3a'),
+      hexToRgba('#5cb346'),
+      hexToRgba('#a4d95c'),
+    ],
+    sprout: [
+      hexToRgba('#2f7d3a'),
+      hexToRgba('#5cb346'),
+      hexToRgba('#b8eb6c'),
+    ],
+    accents: [
+      hexToRgba('#6e3f22'), // rich coconut husk
+      hexToRgba('#9c6036'), // warm coconut highlight
+      hexToRgba('#c28355'), // sunlit coconut glint
+    ],
+    secondaryAccents: [
+      hexToRgba('#4a2815'), // coconut deep shadow
+      hexToRgba('#7d4929'), // coconut seam
+    ],
+    pot: {
+      style: 'sandMound',
+      shades: [
+        hexToRgba('#9e733b'),
+        hexToRgba('#c49652'),
+        hexToRgba('#e3ba72'),
+        hexToRgba('#f7d894'),
+      ],
+      rimHighlight: hexToRgba('#ffebb5'),
+      soil: [
+        hexToRgba('#8c6230'),
+        hexToRgba('#b38344'),
+        hexToRgba('#d4a65e'),
+      ],
+      seed: [
+        hexToRgba('#5e351c'),
+        hexToRgba('#9c6036'),
+      ],
+      detail: [
+        hexToRgba('#f28482'), // coral speck
+        hexToRgba('#fff1e6'), // seashell ivory
+        hexToRgba('#f6bd60'), // golden pebble
+      ],
+    },
+    particles: {
+      keystroke: [
+        hexToRgba('#f9c74f'),
+        hexToRgba('#fff3b0'),
+        hexToRgba('#a4d95c'),
+      ],
+      leaf: [
+        hexToRgba('#5cb346'),
+        hexToRgba('#a4d95c'),
+        hexToRgba('#2f7d3a'),
+      ],
+      shimmer: [
+        hexToRgba('#fff3b0'),
+        hexToRgba('#f9c74f'),
+      ],
+    },
+    bird: {
+      body: hexToRgba('#e63946'),
+      wing: hexToRgba('#2a9d8f'),
+      belly: hexToRgba('#f9c74f'),
+      beak: hexToRgba('#f4a261'),
+      crest: hexToRgba('#ffd166'),
+    },
+    butterfly: [hexToRgba('#ff9f1c'), hexToRgba('#ffe66d')],
+    hex: {
+      outline: OUTLINE_HEX,
+      bark: ['#543722', '#7c5434', '#a67449', '#cfa06e'],
+      foliage: ['#1c4f2a', '#2f7d3a', '#5cb346', '#a4d95c'],
+      accent: '#9c6036',
+      pot: '#e3ba72',
+    },
+  },
+
+  wisteria: {
+    id: 'wisteria',
+    outline: OUTLINE_RGBA,
+    bark: [
+      hexToRgba('#261c29'),
+      hexToRgba('#3f2e45'),
+      hexToRgba('#5d4563'),
+      hexToRgba('#7d6282'),
+    ],
+    foliage: [
+      hexToRgba('#4a236b'),
+      hexToRgba('#7b3fa8'),
+      hexToRgba('#b36ef0'),
+      hexToRgba('#e5b8ff'),
+    ],
+    sprout: [
+      hexToRgba('#3c6e55'),
+      hexToRgba('#6aa87e'),
+      hexToRgba('#b5e4a8'),
+    ],
+    accents: [
+      hexToRgba('#f8ebff'), // luminous pale lavender
+      hexToRgba('#e0b3ff'), // glowing lilac petal
+      hexToRgba('#ffffff'), // crisp blossom highlight
+    ],
+    secondaryAccents: [
+      hexToRgba('#9d4edd'), // rich violet bud
+      hexToRgba('#c77dff'), // orchid petal
+    ],
+    pot: {
+      style: 'ceramicTray',
+      shades: [
+        hexToRgba('#31355c'),
+        hexToRgba('#52588c'),
+        hexToRgba('#9fa3cc'),
+        hexToRgba('#ece9f7'),
+      ],
+      rimHighlight: hexToRgba('#fffcff'),
+      soil: [
+        hexToRgba('#2b222e'),
+        hexToRgba('#433547'),
+        hexToRgba('#5e4b63'),
+      ],
+      seed: [
+        hexToRgba('#543b5e'),
+        hexToRgba('#9c73ad'),
+      ],
+      detail: [
+        hexToRgba('#56536b'),
+        hexToRgba('#8783a1'),
+        hexToRgba('#bfb9d6'),
+      ],
+    },
+    particles: {
+      keystroke: [
+        hexToRgba('#e5b8ff'),
+        hexToRgba('#f8ebff'),
+        hexToRgba('#ffd166'),
+      ],
+      leaf: [
+        hexToRgba('#b36ef0'),
+        hexToRgba('#e5b8ff'),
+        hexToRgba('#f8ebff'),
+      ],
+      shimmer: [
+        hexToRgba('#f8ebff'),
+        hexToRgba('#e5b8ff'),
+      ],
+    },
+    bird: {
+      body: hexToRgba('#b36ef0'),
+      wing: hexToRgba('#6d359c'),
+      belly: hexToRgba('#f8ebff'),
+      beak: hexToRgba('#f4c95d'),
+    },
+    butterfly: [hexToRgba('#d8a6ff'), hexToRgba('#f8ebff')],
+    hex: {
+      outline: OUTLINE_HEX,
+      bark: ['#261c29', '#3f2e45', '#5d4563', '#7d6282'],
+      foliage: ['#4a236b', '#7b3fa8', '#b36ef0', '#e5b8ff'],
+      accent: '#f8ebff',
+      pot: '#9fa3cc',
+    },
+  },
+
+  ginkgo: {
+    id: 'ginkgo',
+    outline: OUTLINE_RGBA,
+    bark: [
+      hexToRgba('#3d3834'),
+      hexToRgba('#5c554e'),
+      hexToRgba('#7e766d'),
+      hexToRgba('#a39b91'),
+    ],
+    foliage: [
+      hexToRgba('#8a5a10'),
+      hexToRgba('#c98916'),
+      hexToRgba('#f4b928'),
+      hexToRgba('#ffea6e'),
+    ],
+    sprout: [
+      hexToRgba('#5a7836'),
+      hexToRgba('#9ab846'),
+      hexToRgba('#e6dc67'),
+    ],
+    accents: [
+      hexToRgba('#fff7b8'), // sunlit pale-cream fan highlight
+      hexToRgba('#ffea6e'), // buttercup yellow ridge
+      hexToRgba('#ffffff'), // bright glint
+    ],
+    secondaryAccents: [
+      hexToRgba('#c98916'), // golden amber vein
+      hexToRgba('#f4b928'), // warm gold edge
+    ],
+    pot: {
+      style: 'slatePot',
+      shades: [
+        hexToRgba('#1f242b'),
+        hexToRgba('#313942'),
+        hexToRgba('#485360'),
+        hexToRgba('#677585'),
+      ],
+      rimHighlight: hexToRgba('#8c9cae'),
+      soil: [
+        hexToRgba('#2e261f'),
+        hexToRgba('#45392e'),
+        hexToRgba('#615041'),
+      ],
+      seed: [
+        hexToRgba('#8c6b32'),
+        hexToRgba('#d9b566'),
+      ],
+    },
+    particles: {
+      keystroke: [
+        hexToRgba('#ffea6e'),
+        hexToRgba('#fff7b8'),
+        hexToRgba('#f4b928'),
+      ],
+      leaf: [
+        hexToRgba('#f4b928'),
+        hexToRgba('#ffea6e'),
+        hexToRgba('#c98916'),
+      ],
+      shimmer: [
+        hexToRgba('#fff7b8'),
+        hexToRgba('#ffffff'),
+      ],
+    },
+    bird: {
+      body: hexToRgba('#ffd166'),
+      wing: hexToRgba('#2b2d42'),
+      belly: hexToRgba('#fff3b0'),
+      beak: hexToRgba('#f4a261'),
+      crest: hexToRgba('#2b2d42'),
+    },
+    butterfly: [hexToRgba('#f4b928'), hexToRgba('#fff3b0')],
+    hex: {
+      outline: OUTLINE_HEX,
+      bark: ['#3d3834', '#5c554e', '#7e766d', '#a39b91'],
+      foliage: ['#8a5a10', '#c98916', '#f4b928', '#ffea6e'],
+      accent: '#fff7b8',
+      pot: '#485360',
+    },
+  },
+
+  baobab: {
+    id: 'baobab',
+    outline: OUTLINE_RGBA,
+    bark: [
+      hexToRgba('#5c3c31'),
+      hexToRgba('#825747'),
+      hexToRgba('#a6745d'),
+      hexToRgba('#c7967a'),
+    ],
+    foliage: [
+      hexToRgba('#2c4a26'),
+      hexToRgba('#4b7336'),
+      hexToRgba('#7ca34b'),
+      hexToRgba('#b7cf69'),
+    ],
+    sprout: [
+      hexToRgba('#3f632e'),
+      hexToRgba('#6e9442'),
+      hexToRgba('#b7cf69'),
+    ],
+    accents: [
+      hexToRgba('#fff8e1'), // pale cream night-blooming flower
+      hexToRgba('#f7e6b7'), // warm cream petal
+      hexToRgba('#ffffff'), // crisp white center
+    ],
+    secondaryAccents: [
+      hexToRgba('#d4a359'), // golden stamen
+      hexToRgba('#9c6b3c'), // calyx shadow
+    ],
+    pot: {
+      style: 'terracotta',
+      shades: [
+        hexToRgba('#70421f'),
+        hexToRgba('#9c5e2c'),
+        hexToRgba('#c7813e'),
+        hexToRgba('#e3a55b'),
+      ],
+      rimHighlight: hexToRgba('#f5c784'),
+      soil: [
+        hexToRgba('#422a1b'),
+        hexToRgba('#613e27'),
+        hexToRgba('#805536'),
+      ],
+      seed: [
+        hexToRgba('#6b442b'),
+        hexToRgba('#b8865c'),
+      ],
+    },
+    particles: {
+      keystroke: [
+        hexToRgba('#f7e6b7'),
+        hexToRgba('#e3a55b'),
+        hexToRgba('#b7cf69'),
+      ],
+      leaf: [
+        hexToRgba('#7ca34b'),
+        hexToRgba('#b7cf69'),
+        hexToRgba('#4b7336'),
+      ],
+      shimmer: [
+        hexToRgba('#fff8e1'),
+        hexToRgba('#ffe680'),
+      ],
+    },
+    bird: {
+      body: hexToRgba('#00b4d8'),
+      wing: hexToRgba('#1d4ed8'),
+      belly: hexToRgba('#c77dff'),
+      beak: hexToRgba('#3d352e'),
+    },
+    butterfly: [hexToRgba('#e09f3e'), hexToRgba('#fff3b0')],
+    hex: {
+      outline: OUTLINE_HEX,
+      bark: ['#5c3c31', '#825747', '#a6745d', '#c7967a'],
+      foliage: ['#2c4a26', '#4b7336', '#7ca34b', '#b7cf69'],
+      accent: '#fff8e1',
+      pot: '#c7813e',
     },
   },
 };
