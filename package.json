@@ -1,7 +1,7 @@
 {
   "name": "growtype",
   "version": "0.1.0",
-  "description": "A cozy Windows desktop widget where every keystroke grows a procedural pixel-art tree.",
+  "description": "Windows desktop widget that grows a pixel-art tree as you type.",
   "private": true,
   "main": "dist/electron/main.js",
   "scripts": {
